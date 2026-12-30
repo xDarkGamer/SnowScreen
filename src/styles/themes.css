@@ -1,0 +1,60 @@
+:root,
+[data-theme='frost'] {
+  --snow-surface: rgba(246, 251, 255, 0.84);
+  --snow-surface-elevated: rgba(255, 255, 255, 0.94);
+  --snow-surface-subtle: rgba(224, 242, 254, 0.6);
+  --snow-border: rgba(147, 197, 253, 0.55);
+  --snow-border-strong: rgba(56, 189, 248, 0.8);
+  --snow-text: #0f172a;
+  --snow-text-muted: #475569;
+  --snow-accent: #0284c7;
+  --snow-accent-hover: #0369a1;
+  --snow-accent-soft: rgba(14, 165, 233, 0.16);
+  --snow-accent-contrast: #ffffff;
+  --snow-danger: #dc2626;
+  --snow-danger-soft: rgba(239, 68, 68, 0.14);
+  --snow-success: #059669;
+  --snow-shadow: 0 12px 36px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(255, 255, 255, 0.7) inset;
+  --snow-glow: none;
+  --snow-blur: 20px;
+}
+
+[data-theme='midnight'] {
+  --snow-surface: rgba(15, 20, 30, 0.88);
+  --snow-surface-elevated: rgba(24, 32, 47, 0.95);
+  --snow-surface-subtle: rgba(51, 65, 85, 0.45);
+  --snow-border: rgba(148, 163, 184, 0.22);
+  --snow-border-strong: rgba(96, 165, 250, 0.55);
+  --snow-text: #f1f5f9;
+  --snow-text-muted: #94a3b8;
+  --snow-accent: #3b82f6;
+  --snow-accent-hover: #60a5fa;
+  --snow-accent-soft: rgba(59, 130, 246, 0.22);
+  --snow-accent-contrast: #ffffff;
+  --snow-danger: #f87171;
+  --snow-danger-soft: rgba(248, 113, 113, 0.18);
+  --snow-success: #34d399;
+  --snow-shadow: 0 14px 40px rgba(0, 0, 0, 0.5), 0 1px 0 rgba(255, 255, 255, 0.06) inset;
+  --snow-glow: none;
+  --snow-blur: 18px;
+}
+
+[data-theme='neon'] {
+  --snow-surface: rgba(10, 7, 24, 0.9);
+  --snow-surface-elevated: rgba(19, 13, 42, 0.95);
+  --snow-surface-subtle: rgba(168, 85, 247, 0.16);
+  --snow-border: rgba(34, 211, 238, 0.52);
+  --snow-border-strong: rgba(192, 132, 252, 0.92);
+  --snow-text: #f5f3ff;
+  --snow-text-muted: #a5b4fc;
+  --snow-accent: #22d3ee;
+  --snow-accent-hover: #67e8f9;
+  --snow-accent-soft: rgba(34, 211, 238, 0.2);
+  --snow-accent-contrast: #090714;
+  --snow-danger: #fb7185;
+  --snow-danger-soft: rgba(251, 113, 133, 0.2);
+  --snow-success: #4ade80;
+  --snow-shadow: 0 0 24px rgba(34, 211, 238, 0.22), 0 0 42px rgba(168, 85, 247, 0.18), 0 10px 30px rgba(0, 0, 0, 0.65);
+  --snow-glow: 0 0 12px rgba(34, 211, 238, 0.45);
+  --snow-blur: 16px;
+}
