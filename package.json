@@ -2,6 +2,7 @@
   "name": "snowscreen",
   "version": "1.0.0",
   "description": "SnowScreen — Masaüstü Ekran Üstü Çizim, Görsel ve GIF Aracı",
+  "author": "SnowScreen",
   "private": true,
   "type": "module",
   "main": "dist-electron/main.cjs",
@@ -15,8 +16,8 @@
     "build": "npm run typecheck && npm run build:electron && npm run build:renderer",
     "start": "npm run build && electron .",
     "generate:icons": "node scripts/generate-icons.mjs",
-    "package": "npm run build && electron-builder",
-    "package:win": "npm run generate:icons && npm run build && electron-builder --win"
+    "package": "npm run build && electron-builder --publish never",
+    "package:win": "npm run generate:icons && npm run build && electron-builder --win --publish never"
   },
   "dependencies": {
     "@imgly/background-removal": "^1.7.0",
