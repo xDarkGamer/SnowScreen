@@ -6,6 +6,7 @@ import {
   globalShortcut,
   ipcMain,
   Menu,
+  protocol,
   screen,
   session,
   Tray,
@@ -13,6 +14,21 @@ import {
 import { readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createSnowflakeTrayIcon } from './trayIcon';
+
+// Must be registered before app is ready so packaged dist/ assets get a secure origin
+// with full Fetch API & COOP/COEP header support for @imgly/background-removal WASM
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: 'snowscreen',
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+      stream: true,
+    },
+  },
+]);
 
 // Enable transparent visuals on Linux compositors
 if (process.platform === 'linux') {
@@ -149,6 +165,7 @@ function createMainWindow(): void {
     fullscreenable: false,
     backgroundColor: '#00000000',
     title: 'SnowScreen',
+    icon: createSnowflakeTrayIcon(true),
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
@@ -166,7 +183,7 @@ function createMainWindow(): void {
   if (devServerUrl) {
     void mainWindow.loadURL(devServerUrl);
   } else {
-    void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    void mainWindow.loadURL('snowscreen://app/index.html');
   }
 
   mainWindow.on('closed', () => {
@@ -385,7 +402,60 @@ function registerIpcHandlers(): void {
   });
 }
 
+const MIME_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.wasm': 'application/wasm',
+  '.onnx': 'application/octet-stream',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.ico': 'image/x-icon',
+};
+
+function registerAppProtocol(): void {
+  const distDir = path.resolve(__dirname, '../dist');
+
+  protocol.handle('snowscreen', async (request) => {
+    try {
+      const url = new URL(request.url);
+      let reqPath = decodeURIComponent(url.pathname);
+      if (reqPath === '/' || reqPath === '') {
+        reqPath = '/index.html';
+      }
+
+      const resolvedPath = path.resolve(distDir, reqPath.replace(/^\/+/, ''));
+      if (!resolvedPath.startsWith(distDir)) {
+        return new Response('Forbidden', { status: 403 });
+      }
+
+      const data = await readFile(resolvedPath);
+      const ext = path.extname(resolvedPath).toLowerCase();
+      const contentType = MIME_TYPES[ext] ?? 'application/octet-stream';
+
+      return new Response(new Uint8Array(data), {
+        status: 200,
+        headers: {
+          'Content-Type': contentType,
+          'Cross-Origin-Opener-Policy': 'same-origin',
+          'Cross-Origin-Embedder-Policy': 'credentialless',
+        },
+      });
+    } catch {
+      return new Response('Not Found', { status: 404 });
+    }
+  });
+}
+
 app.whenReady().then(() => {
+  registerAppProtocol();
+
   // Support WASM/SharedArrayBuffer headers for @imgly/background-removal
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({

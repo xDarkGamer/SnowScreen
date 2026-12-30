@@ -14,7 +14,9 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
     "build": "npm run typecheck && npm run build:electron && npm run build:renderer",
     "start": "npm run build && electron .",
-    "package": "npm run build && electron-builder"
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "package": "npm run build && electron-builder",
+    "package:win": "npm run generate:icons && npm run build && electron-builder --win"
   },
   "dependencies": {
     "@imgly/background-removal": "^1.7.0",

@@ -21,17 +21,24 @@ Tamamen ücretsiz ve %100 yerel (offline) çalışan, Electron + Vite + React + 
   - `.snow` (JSON) proje kaydetme ve geri yükleme
 - **3 Hazır Tema + Kar Yağışı Easter Egg:** `Frost` (buzlu cam), `Midnight` (minimalist koyu), `Neon Cyber` (mor/camgöbeği neon) temaları `localStorage` üzerinde saklanır. Araç çubuğundaki kar tanesi butonuyla hafif kar yağışı efekti açılıp kapatılabilir.
 
-## Kurulum ve Çalıştırma
+## Windows Kurulumu (`.exe`)
+
+Hazır Windows kurulum dosyalarını doğrudan **[GitHub Releases](https://github.com/xDarkGamer/SnowScreen/releases)** sayfasından indirip kurabilirsiniz:
+
+- **`SnowScreen-Setup-x.y.z.exe`**: Standart Windows kurulum sihirbazı (Masaüstü ve Başlat Menüsü kısayolu oluşturur).
+- **`SnowScreen-Portable-x.y.z.exe`**: Kurulum gerektirmeyen tek dosya taşınabilir sürüm.
+
+## Geliştirici Kurulumu ve Çalıştırma
 
 ```bash
 npm install
 npm run dev
 ```
 
-### Üretim Derlemesi ve Paketleme
+### Üretim Derlemesi ve `.exe` Paketleme
 
 ```bash
-npm run build      # TypeScript kontrolü + Electron ve Vite derlemesi
-npm run start      # Derlenmiş Electron uygulamasını başlat
-npm run package    # electron-builder ile kurulum paketi üret
+npm run build        # TypeScript kontrolü + Electron ve Vite derlemesi
+npm run start        # Derlenmiş Electron uygulamasını başlat
+npm run package:win  # Windows kurulum (.exe) ve taşınabilir (.exe) paketlerini üret
 ```

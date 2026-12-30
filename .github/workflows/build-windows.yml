@@ -1,0 +1,60 @@
+name: Build Windows Installer (.exe)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows NSIS Installer & Portable .exe
+        run: npm run package:win
+
+      - name: Upload Windows .exe artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: SnowScreen-Windows-EXE
+          path: |
+            release/*/SnowScreen-Setup-*.exe
+            release/*/SnowScreen-Portable-*.exe
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          shopt -s nullglob
+          FILES=(release/*/*.exe)
+          if [ ${#FILES[@]} -eq 0 ]; then
+            echo "No .exe files found under release/*/"
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${FILES[@]}" --clobber
+          else
+            gh release create "$TAG" "${FILES[@]}" \
+              --title "SnowScreen ${TAG} (Windows .exe)" \
+              --notes "SnowScreen ${TAG} Windows kurulum dosyası (\`SnowScreen-Setup\`) ve kurulumsuz taşınabilir sürüm (\`SnowScreen-Portable\`). İndirip doğrudan çalıştırabilirsiniz." \
+              --latest
+          fi
