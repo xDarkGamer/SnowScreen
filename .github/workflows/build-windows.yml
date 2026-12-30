@@ -53,20 +53,18 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${FILES[@]}" --clobber
           else
-            NOTES="$(cat <<'EOF'
-## SnowScreen __TAG__ — Windows Sürümü
-
-Kurulum dosyası (`SnowScreen-Setup`) ve kurulumsuz taşınabilir sürüm (`SnowScreen-Portable`) aşağıda yer alır.
-
-### Öne Çıkan Düzeltmeler (v2.0.0)
-- **Tıklama engelleme düzeltildi:** Uygulama artık **Geçiş Modu**nda başlar; diğer sekmelere ve uygulamalara doğrudan tıklanabilir.
-- **Hassas UI algılama:** `{ forward: true }` kaynaklı Windows imleç titremesi ve pencere kilitlenmeleri kaldırıldı; imleç-dikdörtgen çarpışma kontrolüne geçildi.
-- **Otomatik odak bırakma:** `Alt+Tab`, `Win` tuşu veya başka uygulamaya geçişte Çizim Modu otomatik kapanır; `Esc` ile tek tuşla Geçiş Moduna dönülür.
-- **Çoklu monitör & kısayol güvenliği:** Sistem tepsisinden monitör seçimi eklendi; global `Ctrl+Shift+C` yerine `Ctrl+Shift+Backspace` kullanıldı.
-- **Tuval, renk, GIF & proje iyileştirmeleri:** Satır içi HSL/Hex renk seçici (OS penceresi odağı çalmaz), çizgi/ok `Shift` açı hizalama, duraklatıldığında duran GIF oynatıcı, PNG yeniden kodlama ve güvenli `.snow` doğrulaması.
-EOF
-)"
-            NOTES="${NOTES//__TAG__/$TAG}"
+            NOTES="$(printf '%s\n' \
+              "## SnowScreen ${TAG} — Windows Sürümü" \
+              "" \
+              'Kurulum dosyası (`SnowScreen-Setup`) ve kurulumsuz taşınabilir sürüm (`SnowScreen-Portable`) aşağıda yer alır.' \
+              "" \
+              '### Öne Çıkan Düzeltmeler (v2.0.0)' \
+              '- **Tıklama engelleme düzeltildi:** Uygulama artık **Geçiş Modu**nda başlar; diğer sekmelere ve uygulamalara doğrudan tıklanabilir.' \
+              '- **Hassas UI algılama:** `{ forward: true }` kaynaklı Windows imleç titremesi ve pencere kilitlenmeleri kaldırıldı; imleç-dikdörtgen çarpışma kontrolüne geçildi.' \
+              '- **Otomatik odak bırakma:** `Alt+Tab`, `Win` tuşu veya başka uygulamaya geçişte Çizim Modu otomatik kapanır; `Esc` ile tek tuşla Geçiş Moduna dönülür.' \
+              '- **Çoklu monitör & kısayol güvenliği:** Sistem tepsisinden monitör seçimi eklendi; global `Ctrl+Shift+C` yerine `Ctrl+Shift+Backspace` kullanıldı.' \
+              '- **Tuval, renk, GIF & proje iyileştirmeleri:** Satır içi HSL/Hex renk seçici (OS penceresi odağı çalmaz), çizgi/ok `Shift` açı hizalama, duraklatıldığında duran GIF oynatıcı, PNG yeniden kodlama ve güvenli `.snow` doğrulaması.'
+            )"
             gh release create "$TAG" "${FILES[@]}" \
               --title "SnowScreen ${TAG} (Windows .exe)" \
               --notes "$NOTES" \
