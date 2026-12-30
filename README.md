@@ -18,11 +18,11 @@
 </p>
 
 <p>
-  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-1.0.0.exe">
+  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.0.exe">
     <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Windows_Kurulum_(.exe)-SnowScreen--Setup-0284c7?style=for-the-badge" alt="Windows Kurulum İndir" />
   </a>
   &nbsp;
-  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-1.0.0.exe">
+  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.0.exe">
     <img src="https://img.shields.io/badge/%E2%9A%A1_Ta%C5%9F%C4%B1nabilir_(.exe)-SnowScreen--Portable-7c3aed?style=for-the-badge" alt="Taşınabilir Sürüm İndir" />
   </a>
 </p>
@@ -43,12 +43,12 @@
 
 | Modül | Özellikler |
 | :--- | :--- |
-| **🪟 Şeffaf Overlay & Click-Through** | Çerçevesiz, şeffaf ve her zaman üstte (`alwaysOnTop`) çalışma. **Geçiş Modu**nda çizimler/PNG'ler/GIF'ler ekranda görünmeye devam ederken tıklamalar arkadaki oyun, tarayıcı veya programlara geçer; yalnızca araç çubuğunun üzerine gelindiğinde tıklamalar otomatik yakalanır. |
-| **✏️ Çizim & Vektör Şekiller** | Kalem, yarı saydam Fosforlu Kalem, `destination-out` Silgi, Ok, Dikdörtgen, Daire ve Çizgi araçları. Hazır renk paleti + özel renk seçici, fırça kalınlığı kaydırıcısı ve `Ctrl+Z` / `Ctrl+Y` geçmişi. |
-| **🪄 Offline Arka Plan Silme (PNG)** | Dosya seçici, sürükle-bırak veya `Ctrl+V` ile JPG/PNG/WEBP ekleyin. **`@imgly/background-removal`** (yerel WASM/ONNX, API anahtarı yok) ile tek tıkla arka planı silip şeffaf PNG olarak kullanın veya doğrudan bilgisayara indirin. |
-| **🎞️ GIF Oynatıcı & Hız Kontrolü** | **`gifuct-js`** ile kare bazlı ayrıştırılan `.gif` dosyalarını `requestAnimationFrame` üzerinde oynatın; **`0.25x` – `4.0x`** arasında anlık hızlandırıp yavaşlatın, duraklatın, döndürün ve boyutlandırın. |
+| **🪟 Şeffaf Overlay & Click-Through** | Çerçevesiz, şeffaf ve her zaman üstte (`alwaysOnTop`) çalışma. **Varsayılan olarak Geçiş Modu**nda başlar; diğer sekmelere ve uygulamalara doğrudan tıklayabilirsiniz. **Alt+Tab** veya başka uygulamaya geçişte Çizim Modu otomatik kapanır. İmleç konum tabanlı hassas UI algılama ile yalnızca araç çubuğu ve paneller tıklamaları yakalar; sistem tepsisinden çoklu **Monitör** geçişi desteklenir. |
+| **✏️ Çizim & Vektör Şekiller** | Kalem, yarı saydam Fosforlu Kalem, `destination-out` Silgi, Ok, Dikdörtgen, Daire ve Çizgi araçları (`Shift` ile düzgün kare/daire ve 45° açı hizalama). Hazır renk paleti + satır içi HSL/Hex özel renk seçici, fırça kalınlığı kaydırıcısı ve `Ctrl+Z` / `Ctrl+Y` geçmişi. |
+| **🪄 Offline Arka Plan Silme (PNG)** | Yerel dosya seçici, sürükle-bırak veya `Ctrl+V` ile JPG/PNG/WEBP ekleyin. **`@imgly/background-removal`** (yerel WASM/ONNX, API anahtarı yok) ile tek tıkla arka planı silip şeffaf PNG olarak kullanın veya doğrudan bilgisayara indirin. |
+| **🎞️ GIF Oynatıcı & Hız Kontrolü** | **`gifuct-js`** ile kare bazlı ayrıştırılan `.gif` dosyalarını `requestAnimationFrame` üzerinde oynatın; **`0.25x` – `4.0x`** arasında anlık hızlandırıp yavaşlatın, duraklatın (duraklatıldığında sıfır döngü yükü), döndürün, boyutlandırın ve katman sırasını yönetin. |
 | **💾 Kaydetme & `.snow` Projesi** | Yalnızca tuvali **Şeffaf PNG** olarak kaydedin, `desktopCapturer` ile **Masaüstü + SnowScreen Tam Ekran Görüntüsü** alın ya da tüm çizimleri, görselleri, GIF hızlarını ve katmanları **`.snow`** dosyası olarak kaydedip geri yükleyin. |
-| **🎨 3 Tema + Kar Yağışı Efekti** | `localStorage` üzerinde kalıcı **Frost**, **Midnight** ve **Neon Cyber** temaları, küçültülebilir sürüklenebilir araç çubuğu, sistem tepsisi menüsü ve kar tanesi butonuyla açılıp kapanan hafif kar yağışı efekti. |
+| **🎨 3 Tema + Kar Yağışı Efekti** | `localStorage` üzerinde kalıcı **Frost**, **Midnight** ve **Neon Cyber** temaları, 720p uyumlu küçültülebilir sürüklenebilir araç çubuğu, sistem tepsisi menüsü ve delta-zamanlı düşük yükte kar yağışı efekti. |
 
 ---
 
@@ -58,8 +58,8 @@ Hazır Windows sürümlerini **[Releases](https://github.com/xDarkGamer/SnowScre
 
 | Paket | Dosya | Açıklama |
 | :--- | :--- | :--- |
-| **Kurulum Sihirbazı** | [`SnowScreen-Setup-1.0.0.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-1.0.0.exe) | Standart kurulum sihirbazı; Masaüstü ve Başlat Menüsü kısayolları oluşturur. |
-| **Taşınabilir (Portable)** | [`SnowScreen-Portable-1.0.0.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-1.0.0.exe) | Kurulum gerektirmez; tek dosyaya çift tıklayarak doğrudan çalıştırabilirsiniz. |
+| **Kurulum Sihirbazı** | [`SnowScreen-Setup-2.0.0.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.0.exe) | Standart kurulum sihirbazı; Masaüstü ve Başlat Menüsü kısayolları oluşturur. |
+| **Taşınabilir (Portable)** | [`SnowScreen-Portable-2.0.0.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.0.exe) | Kurulum gerektirmez; tek dosyaya çift tıklayarak doğrudan çalıştırabilirsiniz. |
 
 > [!NOTE]
 > Açık kaynak ve ücretsiz dağıtım nedeniyle `.exe` dosyası dijital kod imzası (EV sertifikası) içermez. İlk açılışta Windows SmartScreen uyarısı görürseniz **Ek bilgi → Yine de çalıştır** adımıyla devam edebilirsiniz. Tüm kaynak kodu bu repoda açıktır ve `.exe` dosyaları doğrudan [GitHub Actions](.github/workflows/build-windows.yml) üzerinden derlenir.
@@ -74,17 +74,20 @@ Hazır Windows sürümlerini **[Releases](https://github.com/xDarkGamer/SnowScre
 | :--- | :--- |
 | `Ctrl + Shift + D` | **Çizim Modu** ↔ **Geçiş Modu (Click-Through)** arasında geçiş |
 | `Ctrl + Shift + H` | Tüm SnowScreen overlay'ini (çizimler + araç çubuğu) gizle / göster |
-| `Ctrl + Shift + C` | Tuvali temizle *(geri alınabilir — `Ctrl + Z`)* |
+| `Ctrl + Shift + Backspace` | Tuvali temizle *(geri alınabilir — `Ctrl + Z`; sistemin `Ctrl+Shift+C` kopyalama/DevTools kısayolunu ezmez)* |
 
 ### Tuval Kısayolları *(Çizim Modu aktifken)*
 
 | Kısayol | İşlev |
 | :--- | :--- |
 | `V` / `P` / `H` / `E` | Seç (`V`), Kalem (`P`), Fosforlu (`H`), Silgi (`E`) |
+| `A` / `R` / `O` / `L` | Ok (`A`), Dikdörtgen (`R`), Daire (`O`), Çizgi (`L`) — `Shift` ile düzgün açı/orantı |
 | `Ctrl + V` | Panodaki görseli veya GIF'i doğrudan tuvale yapıştır |
+| `Ctrl + S` / `Ctrl + O` | `.snow` projesi kaydet / aç |
+| `Ctrl + Shift + C` | Tuvali temizle *(yalnızca SnowScreen odaktayken)* |
 | `Ctrl + Z` / `Ctrl + Y` | Geri Al / İleri Al |
 | `Delete` / `Backspace` | Seçili görseli, GIF'i veya şekli sil |
-| `Esc` | Seçimi kaldır |
+| `Esc` | Açık paneli kapat, seçimi kaldır veya **Geçiş Modu**na dön |
 
 ---
 

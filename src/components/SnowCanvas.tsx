@@ -47,6 +47,7 @@ interface SnowCanvasProps {
 
 const FREEHAND_TOOLS = new Set<ToolType>(['pen', 'highlighter', 'eraser']);
 const SHAPE_TOOLS = new Set<ToolType>(['arrow', 'rect', 'circle', 'line']);
+const MIN_POINT_DISTANCE_PX = 1.8;
 
 export function SnowCanvas({
   stageRef,
@@ -71,11 +72,25 @@ export function SnowCanvas({
 
   const [draftStroke, setDraftStroke] = useState<StrokeItem | null>(null);
   const [draftShape, setDraftShape] = useState<ShapeItem | null>(null);
+
   const isDrawingRef = useRef(false);
+  const draftStrokeRef = useRef<StrokeItem | null>(null);
+  const draftShapeRef = useRef<ShapeItem | null>(null);
   const shapeOriginRef = useRef<{ x: number; y: number } | null>(null);
 
   const nodeMapRef = useRef<Map<string, Konva.Node>>(new Map());
   const transformerRef = useRef<Konva.Transformer | null>(null);
+
+  const strokesRef = useRef(documentData.strokes);
+  strokesRef.current = documentData.strokes;
+
+  const selectedShape =
+    selection?.kind === 'shape'
+      ? documentData.shapes.find((s) => s.id === selection.id) ?? null
+      : null;
+  const selectedIsLineLikeRef = useRef(false);
+  selectedIsLineLikeRef.current =
+    selectedShape?.type === 'line' || selectedShape?.type === 'arrow';
 
   useEffect(() => {
     const handleResize = () => {
@@ -112,6 +127,65 @@ export function SnowCanvas({
     });
   }, [isClickThrough, onSelectionBoundsChange, selection]);
 
+  const commitActiveDraft = useCallback(() => {
+    if (!isDrawingRef.current) return;
+    isDrawingRef.current = false;
+    shapeOriginRef.current = null;
+
+    const stroke = draftStrokeRef.current;
+    draftStrokeRef.current = null;
+    if (stroke) {
+      setDraftStroke(null);
+      if (stroke.tool !== 'eraser' || strokesRef.current.some((s) => s.tool !== 'eraser')) {
+        onAddStroke(stroke);
+      }
+    }
+
+    const shape = draftShapeRef.current;
+    draftShapeRef.current = null;
+    if (shape) {
+      setDraftShape(null);
+      const isLineLike = shape.type === 'line' || shape.type === 'arrow';
+      const dist = isLineLike
+        ? Math.hypot(shape.endX ?? 0, shape.endY ?? 0)
+        : Math.max(shape.width, shape.height);
+
+      if (dist >= 4) {
+        onAddShape(shape);
+      }
+    }
+  }, [onAddShape, onAddStroke]);
+
+  const commitActiveDraftRef = useRef(commitActiveDraft);
+  commitActiveDraftRef.current = commitActiveDraft;
+
+  // Finish drawing cleanly even if pointer leaves the stage or window loses focus
+  useEffect(() => {
+    const handleGlobalFinish = () => {
+      if (isDrawingRef.current) {
+        commitActiveDraftRef.current();
+      }
+    };
+
+    window.addEventListener('mouseup', handleGlobalFinish);
+    window.addEventListener('touchend', handleGlobalFinish);
+    window.addEventListener('touchcancel', handleGlobalFinish);
+    window.addEventListener('blur', handleGlobalFinish);
+    return () => {
+      window.removeEventListener('mouseup', handleGlobalFinish);
+      window.removeEventListener('touchend', handleGlobalFinish);
+      window.removeEventListener('touchcancel', handleGlobalFinish);
+      window.removeEventListener('blur', handleGlobalFinish);
+    };
+  }, []);
+
+  // Commit or clear any active draft when switching tool or entering Click-Through mid-draw
+  useEffect(() => {
+    if (isDrawingRef.current) {
+      commitActiveDraftRef.current();
+    }
+  }, [isClickThrough, tool]);
+
   // Attach Konva Transformer to the selected node
   useEffect(() => {
     const tr = transformerRef.current;
@@ -146,6 +220,8 @@ export function SnowCanvas({
 
   const handlePointerDown = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
     if (isClickThrough) return;
+    // Ignore right-click / middle-click on mouse events
+    if ('button' in e.evt && e.evt.button !== 0) return;
 
     const stage = e.target.getStage();
     if (!stage) return;
@@ -159,7 +235,6 @@ export function SnowCanvas({
       return;
     }
 
-    // Deselect when starting to draw
     if (selection) {
       onSelect(null);
     }
@@ -168,7 +243,7 @@ export function SnowCanvas({
       isDrawingRef.current = true;
       const isHighlighter = tool === 'highlighter';
       const isEraser = tool === 'eraser';
-      setDraftStroke({
+      const nextStroke: StrokeItem = {
         id: createId('stroke'),
         tool: tool as StrokeItem['tool'],
         points: [pos.x, pos.y, pos.x + 0.1, pos.y + 0.1],
@@ -179,7 +254,9 @@ export function SnowCanvas({
             ? Math.max(12, strokeWidth * 2.6)
             : strokeWidth,
         opacity: isHighlighter ? 0.36 : 1,
-      });
+      };
+      draftStrokeRef.current = nextStroke;
+      setDraftStroke(nextStroke);
       return;
     }
 
@@ -187,7 +264,7 @@ export function SnowCanvas({
       isDrawingRef.current = true;
       shapeOriginRef.current = { x: pos.x, y: pos.y };
       const shapeType = tool as ShapeItem['type'];
-      setDraftShape({
+      const nextShape: ShapeItem = {
         id: createId('shape'),
         type: shapeType,
         x: pos.x,
@@ -202,7 +279,9 @@ export function SnowCanvas({
         color,
         strokeWidth,
         opacity: 1,
-      });
+      };
+      draftShapeRef.current = nextShape;
+      setDraftShape(nextShape);
     }
   };
 
@@ -212,71 +291,82 @@ export function SnowCanvas({
     const pos = stage?.getPointerPosition();
     if (!pos) return;
 
-    if (draftStroke) {
-      setDraftStroke((prev) =>
-        prev ? { ...prev, points: [...prev.points, pos.x, pos.y] } : null,
-      );
+    const currentStroke = draftStrokeRef.current;
+    if (currentStroke) {
+      const pts = currentStroke.points;
+      const lastX = pts[pts.length - 2];
+      const lastY = pts[pts.length - 1];
+      if (Math.hypot(pos.x - lastX, pos.y - lastY) < MIN_POINT_DISTANCE_PX) {
+        return;
+      }
+      const nextStroke: StrokeItem = {
+        ...currentStroke,
+        points: [...pts, pos.x, pos.y],
+      };
+      draftStrokeRef.current = nextStroke;
+      setDraftStroke(nextStroke);
       return;
     }
 
-    if (draftShape && shapeOriginRef.current) {
-      const origin = shapeOriginRef.current;
-      if (draftShape.type === 'line' || draftShape.type === 'arrow') {
-        setDraftShape((prev) =>
-          prev
-            ? {
-                ...prev,
-                endX: pos.x - origin.x,
-                endY: pos.y - origin.y,
-              }
-            : null,
-        );
+    const currentShape = draftShapeRef.current;
+    const origin = shapeOriginRef.current;
+    if (currentShape && origin) {
+      const isShift = Boolean('shiftKey' in e.evt && e.evt.shiftKey);
+      const dx = pos.x - origin.x;
+      const dy = pos.y - origin.y;
+
+      if (currentShape.type === 'line' || currentShape.type === 'arrow') {
+        let endX = dx;
+        let endY = dy;
+        if (isShift) {
+          const len = Math.hypot(dx, dy);
+          const snappedAngle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * (Math.PI / 4);
+          endX = Math.cos(snappedAngle) * len;
+          endY = Math.sin(snappedAngle) * len;
+        }
+        const nextShape: ShapeItem = {
+          ...currentShape,
+          endX,
+          endY,
+        };
+        draftShapeRef.current = nextShape;
+        setDraftShape(nextShape);
       } else {
-        const minX = Math.min(origin.x, pos.x);
-        const minY = Math.min(origin.y, pos.y);
-        const width = Math.abs(pos.x - origin.x);
-        const height = Math.abs(pos.y - origin.y);
-        setDraftShape((prev) =>
-          prev
-            ? {
-                ...prev,
-                x: minX,
-                y: minY,
-                width,
-                height,
-              }
-            : null,
-        );
+        let width = Math.abs(dx);
+        let height = Math.abs(dy);
+        let minX = Math.min(origin.x, pos.x);
+        let minY = Math.min(origin.y, pos.y);
+        if (isShift) {
+          const size = Math.max(width, height);
+          width = size;
+          height = size;
+          minX = dx < 0 ? origin.x - size : origin.x;
+          minY = dy < 0 ? origin.y - size : origin.y;
+        }
+        const nextShape: ShapeItem = {
+          ...currentShape,
+          x: minX,
+          y: minY,
+          width,
+          height,
+        };
+        draftShapeRef.current = nextShape;
+        setDraftShape(nextShape);
       }
     }
   };
 
   const handlePointerUp = () => {
-    if (!isDrawingRef.current) return;
-    isDrawingRef.current = false;
-    shapeOriginRef.current = null;
-
-    if (draftStroke) {
-      onAddStroke(draftStroke);
-      setDraftStroke(null);
-    }
-
-    if (draftShape) {
-      const isLineLike = draftShape.type === 'line' || draftShape.type === 'arrow';
-      const dist = isLineLike
-        ? Math.hypot(draftShape.endX ?? 0, draftShape.endY ?? 0)
-        : Math.max(draftShape.width, draftShape.height);
-
-      if (dist >= 4) {
-        onAddShape(draftShape);
-      }
-      setDraftShape(null);
-    }
+    commitActiveDraft();
   };
 
   const interactiveItems = !isClickThrough && tool === 'select';
 
   const renderShape = (shape: ShapeItem, isDraft = false) => {
+    const selectShape = () => {
+      if (!isDraft) onSelect({ kind: 'shape', id: shape.id });
+    };
+
     const commonProps = {
       key: shape.id,
       id: shape.id,
@@ -286,8 +376,10 @@ export function SnowCanvas({
       scaleY: shape.scaleY,
       draggable: !isDraft && interactiveItems,
       listening: !isDraft && interactiveItems,
-      onClick: () => !isDraft && onSelect({ kind: 'shape', id: shape.id }),
-      onTap: () => !isDraft && onSelect({ kind: 'shape', id: shape.id }),
+      onMouseDown: selectShape,
+      onTouchStart: selectShape,
+      onClick: selectShape,
+      onTap: selectShape,
       onDragMove: syncSelectionBounds,
       onTransform: syncSelectionBounds,
       onDragEnd: (e: Konva.KonvaEventObject<DragEvent>) => {
@@ -328,12 +420,19 @@ export function SnowCanvas({
             scaleY: 1,
           });
         } else {
+          // Bake scale into line/arrow endpoints so stroke width and arrowhead never distort
+          const nextEndX = (shape.endX ?? 0) * sx;
+          const nextEndY = (shape.endY ?? 0) * sy;
+          node.scaleX(1);
+          node.scaleY(1);
           onUpdateShape(shape.id, {
             x: node.x(),
             y: node.y(),
+            endX: nextEndX,
+            endY: nextEndY,
             rotation: node.rotation(),
-            scaleX: sx,
-            scaleY: sy,
+            scaleX: 1,
+            scaleY: 1,
           });
         }
       },
@@ -427,7 +526,6 @@ export function SnowCanvas({
         onMouseDown={handlePointerDown}
         onMouseMove={handlePointerMove}
         onMouseUp={handlePointerUp}
-        onMouseLeave={handlePointerUp}
         onTouchStart={handlePointerDown}
         onTouchMove={handlePointerMove}
         onTouchEnd={handlePointerUp}
@@ -489,6 +587,7 @@ export function SnowCanvas({
           <Transformer
             ref={transformerRef}
             rotateEnabled
+            flipEnabled={false}
             keepRatio={false}
             borderStroke="#38bdf8"
             borderStrokeWidth={1.75}
@@ -497,6 +596,12 @@ export function SnowCanvas({
             anchorSize={9}
             anchorCornerRadius={3}
             boundBoxFunc={(oldBox, newBox) => {
+              if (selectedIsLineLikeRef.current) {
+                if (Math.hypot(newBox.width, newBox.height) < 18) {
+                  return oldBox;
+                }
+                return newBox;
+              }
               if (Math.abs(newBox.width) < 18 || Math.abs(newBox.height) < 18) {
                 return oldBox;
               }

@@ -111,6 +111,13 @@ export function decodeGifDataUrl(dataUrl: string): Promise<DecodedGif> {
   })();
 
   decodedGifCache.set(dataUrl, task);
+  // Evict failed decodes so transient errors are never cached permanently
+  task.catch(() => {
+    if (decodedGifCache.get(dataUrl) === task) {
+      decodedGifCache.delete(dataUrl);
+    }
+  });
+
   // Keep cache bounded so very large sessions don't leak memory
   if (decodedGifCache.size > 30) {
     const firstKey = decodedGifCache.keys().next().value;

@@ -15,7 +15,7 @@ interface GifKonvaImageProps {
 
 /**
  * Renders a GIF parsed by gifuct-js directly onto a Konva Image node using
- * a dedicated requestAnimationFrame loop with live speed multiplier & play/pause control.
+ * a dedicated requestAnimationFrame loop that halts completely when paused.
  */
 export function GifKonvaImage({
   item,
@@ -30,10 +30,8 @@ export function GifKonvaImage({
   const frameIndexRef = useRef<number>(0);
   const elapsedRef = useRef<number>(0);
   const speedRef = useRef<number>(item.speed);
-  const isPlayingRef = useRef<boolean>(item.isPlaying);
 
   speedRef.current = item.speed;
-  isPlayingRef.current = item.isPlaying;
 
   useEffect(() => {
     let active = true;
@@ -56,14 +54,19 @@ export function GifKonvaImage({
   useEffect(() => {
     if (!decoded || decoded.frames.length === 0) return;
 
+    const totalFrames = decoded.frames.length;
+    const safeIdx = frameIndexRef.current % totalFrames;
+    frameIndexRef.current = safeIdx;
+
     // Immediately show current frame
     const node = nodeRef.current;
     if (node) {
-      node.image(decoded.frames[frameIndexRef.current % decoded.frames.length].canvas);
+      node.image(decoded.frames[safeIdx].canvas);
       node.getLayer()?.batchDraw();
     }
 
-    if (decoded.frames.length === 1) return;
+    // Stop RAF loop completely when paused or single-frame GIF
+    if (!item.isPlaying || totalFrames === 1) return;
 
     let rafId = 0;
     let lastTs = performance.now();
@@ -72,27 +75,28 @@ export function GifKonvaImage({
       const dt = Math.min(now - lastTs, 250);
       lastTs = now;
 
-      if (isPlayingRef.current) {
-        const clampedSpeed = Math.max(0.25, Math.min(4, speedRef.current));
-        elapsedRef.current += dt * clampedSpeed;
+      const clampedSpeed = Math.max(0.25, Math.min(4, speedRef.current));
+      elapsedRef.current += dt * clampedSpeed;
 
-        let currentFrame = decoded.frames[frameIndexRef.current];
-        let advanced = false;
+      let currentFrame = decoded.frames[frameIndexRef.current % totalFrames];
+      let advanced = false;
 
-        // Guard loop count in case of high speed multiplier
-        let steps = 0;
-        while (elapsedRef.current >= currentFrame.delayMs && steps < 8) {
-          elapsedRef.current -= currentFrame.delayMs;
-          frameIndexRef.current = (frameIndexRef.current + 1) % decoded.frames.length;
-          currentFrame = decoded.frames[frameIndexRef.current];
-          advanced = true;
-          steps += 1;
-        }
+      // Guard loop count in case of high speed multiplier or throttled frames
+      let steps = 0;
+      while (elapsedRef.current >= currentFrame.delayMs && steps < 8) {
+        elapsedRef.current -= currentFrame.delayMs;
+        frameIndexRef.current = (frameIndexRef.current + 1) % totalFrames;
+        currentFrame = decoded.frames[frameIndexRef.current];
+        advanced = true;
+        steps += 1;
+      }
+      if (steps >= 8) {
+        elapsedRef.current = 0;
+      }
 
-        if (advanced && nodeRef.current) {
-          nodeRef.current.image(currentFrame.canvas);
-          nodeRef.current.getLayer()?.batchDraw();
-        }
+      if (advanced && nodeRef.current) {
+        nodeRef.current.image(currentFrame.canvas);
+        nodeRef.current.getLayer()?.batchDraw();
       }
 
       rafId = requestAnimationFrame(tick);
@@ -100,9 +104,12 @@ export function GifKonvaImage({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [decoded]);
+  }, [decoded, item.isPlaying]);
 
-  const initialFrameCanvas = decoded?.frames[frameIndexRef.current]?.canvas;
+  const initialFrameCanvas =
+    decoded && decoded.frames.length > 0
+      ? decoded.frames[frameIndexRef.current % decoded.frames.length].canvas
+      : undefined;
 
   return (
     <KonvaImage
@@ -122,6 +129,8 @@ export function GifKonvaImage({
       opacity={item.opacity}
       draggable={interactive}
       listening={interactive}
+      onMouseDown={onSelect}
+      onTouchStart={onSelect}
       onClick={onSelect}
       onTap={onSelect}
       onDragMove={onTransformOrDrag}

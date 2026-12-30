@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import {
   ArrowDown,
   ArrowDownToLine,
@@ -13,9 +12,14 @@ import {
   Trash2,
 } from 'lucide-react';
 import type { MediaItem, SelectionTarget, ShapeItem } from '../types/canvas';
-import { removeImageBackgroundLocal, type BgRemovalProgress } from '../utils/bgRemoval';
 import { savePngDataUrl } from '../utils/exportUtils';
 import type { SelectionBounds } from './SnowCanvas';
+
+export interface ActiveBgRemovalState {
+  itemId: string;
+  stage: string;
+  percent: number;
+}
 
 interface MediaContextMenuProps {
   selection: SelectionTarget;
@@ -23,12 +27,14 @@ interface MediaContextMenuProps {
   mediaItems: MediaItem[];
   shapes: ShapeItem[];
   isClickThrough: boolean;
+  bgRemovalState: ActiveBgRemovalState | null;
+  onRemoveBackground: (itemId: string) => void;
+  onBeginHistorySnapshot: () => void;
   onUpdateMediaItem: (id: string, patch: Partial<MediaItem>, recordHistory?: boolean) => void;
   onUpdateShape: (id: string, patch: Partial<ShapeItem>, recordHistory?: boolean) => void;
   onReorderMedia: (id: string, dir: 'front' | 'forward' | 'backward' | 'back') => void;
   onDelete: () => void;
   onToast: (text: string, tone?: 'info' | 'success' | 'warning' | 'error') => void;
-  onUiHoverChange: (hovering: boolean) => void;
 }
 
 const SPEED_PRESETS = [0.5, 1, 2, 3];
@@ -39,16 +45,15 @@ export function MediaContextMenu({
   mediaItems,
   shapes,
   isClickThrough,
+  bgRemovalState,
+  onRemoveBackground,
+  onBeginHistorySnapshot,
   onUpdateMediaItem,
   onUpdateShape,
   onReorderMedia,
   onDelete,
   onToast,
-  onUiHoverChange,
 }: MediaContextMenuProps) {
-  const [bgProgress, setBgProgress] = useState<BgRemovalProgress | null>(null);
-  const [removingId, setRemovingId] = useState<string | null>(null);
-
   if (!selection || !bounds || isClickThrough) return null;
 
   const selectedMedia =
@@ -63,69 +68,45 @@ export function MediaContextMenu({
 
   if (!selectedMedia && !selectedShape) return null;
 
-  // Position floating action bar cleanly above selection (or below if near top edge)
-  const barApproxHeight = selectedMedia?.kind === 'gif' ? 92 : 84;
+  const barApproxWidth = selectedShape ? 240 : 410;
+  const barApproxHeight = selectedMedia?.kind === 'gif' ? 92 : selectedMedia ? 86 : 48;
   const preferTop = bounds.y - barApproxHeight - 16;
   const top =
     preferTop >= 12
       ? preferTop
-      : Math.min(window.innerHeight - barApproxHeight - 14, bounds.y + bounds.height + 16);
+      : Math.min(Math.max(12, window.innerHeight - barApproxHeight - 14), bounds.y + bounds.height + 16);
+
+  const halfW = Math.min(barApproxWidth / 2, Math.max(110, (window.innerWidth - 24) / 2));
   const centerX = bounds.x + bounds.width / 2;
-  const clampedLeft = Math.max(210, Math.min(window.innerWidth - 210, centerX));
-
-  const handleRemoveBg = async () => {
-    if (!selectedMedia || selectedMedia.kind !== 'image' || removingId) return;
-    setRemovingId(selectedMedia.id);
-    setBgProgress({ stage: 'Başlatılıyor', percent: 5 });
-
-    try {
-      const transparentPng = await removeImageBackgroundLocal(selectedMedia.dataUrl, (p) => {
-        setBgProgress(p);
-      });
-      onUpdateMediaItem(
-        selectedMedia.id,
-        {
-          dataUrl: transparentPng,
-          bgRemoved: true,
-        },
-        true,
-      );
-      onToast('Arka plan başarıyla temizlendi (Şeffaf PNG)!', 'success');
-    } catch (err) {
-      console.error('[SnowScreen] Background removal failed:', err);
-      onToast(
-        `Arka plan temizlenemedi: ${err instanceof Error ? err.message : 'Bilinmeyen hata'}`,
-        'error',
-      );
-    } finally {
-      setRemovingId(null);
-      setBgProgress(null);
-    }
-  };
+  const clampedLeft = Math.max(halfW + 12, Math.min(Math.max(halfW + 12, window.innerWidth - halfW - 12), centerX));
 
   const handleDownloadPng = async () => {
     if (!selectedMedia || selectedMedia.kind !== 'image') return;
     const baseName = selectedMedia.name.replace(/\.[^.]+$/, '') || 'snowscreen-gorsel';
     const suffix = selectedMedia.bgRemoved ? '-seffaf.png' : '.png';
-    const res = await savePngDataUrl(selectedMedia.dataUrl, `${baseName}${suffix}`);
-    if (!res.canceled) {
-      onToast(res.message, res.ok ? 'success' : 'error');
+    try {
+      const res = await savePngDataUrl(selectedMedia.dataUrl, `${baseName}${suffix}`);
+      if (!res.canceled) {
+        onToast(res.message, res.ok ? 'success' : 'error');
+      }
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : 'PNG kaydedilemedi.', 'error');
     }
   };
 
-  const isBusy = removingId === selectedMedia?.id;
+  const isBusy = bgRemovalState?.itemId === selectedMedia?.id;
+  const anyBgBusy = bgRemovalState !== null;
 
   return (
     <div
-      className="snow-panel-elevated fixed z-30 flex flex-col gap-2 rounded-2xl px-3 py-2.5 text-xs"
+      data-snow-ui="true"
+      className="snow-panel-elevated fixed z-30 flex max-w-[calc(100vw-24px)] flex-col gap-2 rounded-2xl px-3 py-2.5 text-xs"
       style={{
         left: `${clampedLeft}px`,
         top: `${Math.max(12, top)}px`,
         transform: 'translateX(-50%)',
-        minWidth: selectedShape ? '230px' : '380px',
+        minWidth: selectedShape ? '230px' : 'min(390px, calc(100vw - 24px))',
       }}
-      onMouseEnter={() => onUiHoverChange(true)}
-      onMouseLeave={() => onUiHoverChange(false)}
       onMouseDown={(e) => e.stopPropagation()}
     >
       {/* IMAGE CONTROLS */}
@@ -134,17 +115,17 @@ export function MediaContextMenu({
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              disabled={isBusy}
-              onClick={handleRemoveBg}
+              disabled={anyBgBusy}
+              onClick={() => onRemoveBackground(selectedMedia.id)}
               className="snow-btn-active flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-semibold transition disabled:opacity-75"
               title="Yerel WASM/ONNX ile arka planı şeffaf PNG'ye dönüştür"
             >
-              {isBusy ? (
+              {isBusy && bgRemovalState ? (
                 <>
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                   <span>
-                    {bgProgress?.stage ?? 'İşleniyor'}
-                    {bgProgress && bgProgress.percent > 0 ? ` %${bgProgress.percent}` : '...'}
+                    {bgRemovalState.stage}
+                    {bgRemovalState.percent > 0 ? ` %${bgRemovalState.percent}` : '...'}
                   </span>
                 </>
               ) : (
@@ -188,6 +169,7 @@ export function MediaContextMenu({
                 max={1}
                 step={0.05}
                 value={selectedMedia.opacity}
+                onPointerDown={onBeginHistorySnapshot}
                 onChange={(e) =>
                   onUpdateMediaItem(selectedMedia.id, { opacity: Number(e.target.value) }, false)
                 }
@@ -271,6 +253,7 @@ export function MediaContextMenu({
                 max={4}
                 step={0.05}
                 value={selectedMedia.speed}
+                onPointerDown={onBeginHistorySnapshot}
                 onChange={(e) =>
                   onUpdateMediaItem(selectedMedia.id, { speed: Number(e.target.value) }, false)
                 }
@@ -295,7 +278,7 @@ export function MediaContextMenu({
             </button>
           </div>
 
-          <div className="flex items-center justify-between gap-2 pt-0.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
             <div className="flex items-center gap-1">
               {SPEED_PRESETS.map((preset) => (
                 <button
@@ -326,10 +309,11 @@ export function MediaContextMenu({
                 max={1}
                 step={0.05}
                 value={selectedMedia.opacity}
+                onPointerDown={onBeginHistorySnapshot}
                 onChange={(e) =>
                   onUpdateMediaItem(selectedMedia.id, { opacity: Number(e.target.value) }, false)
                 }
-                className="snow-slider w-16"
+                className="snow-slider w-14"
               />
             </label>
 
@@ -341,6 +325,22 @@ export function MediaContextMenu({
                 title="En Öne Getir"
               >
                 <ArrowUpToLine className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onReorderMedia(selectedMedia.id, 'forward')}
+                className="snow-btn rounded-lg p-1"
+                title="Bir Öne Getir"
+              >
+                <ArrowUp className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onReorderMedia(selectedMedia.id, 'backward')}
+                className="snow-btn rounded-lg p-1"
+                title="Bir Arkaya Gönder"
+              >
+                <ArrowDown className="h-3.5 w-3.5" />
               </button>
               <button
                 type="button"
@@ -368,6 +368,7 @@ export function MediaContextMenu({
               max={1}
               step={0.05}
               value={selectedShape.opacity}
+              onPointerDown={onBeginHistorySnapshot}
               onChange={(e) =>
                 onUpdateShape(selectedShape.id, { opacity: Number(e.target.value) }, false)
               }

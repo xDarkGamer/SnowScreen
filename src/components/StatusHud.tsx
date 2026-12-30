@@ -1,35 +1,57 @@
-import { MousePointerClick, PenTool, Undo2, X } from 'lucide-react';
+import { Loader2, MousePointerClick, PenTool, Undo2, X } from 'lucide-react';
 import type { ToastMessage } from '../types/canvas';
+import type { ActiveBgRemovalState } from './MediaContextMenu';
 
 interface StatusHudProps {
   isClickThrough: boolean;
   toasts: ToastMessage[];
+  bgRemovalState: ActiveBgRemovalState | null;
   onUndo: () => void;
   onDismissToast: (id: string) => void;
   onToggleMode: () => void;
-  onUiHoverChange: (hovering: boolean) => void;
 }
+
+const TONE_COLOR: Record<NonNullable<ToastMessage['tone']>, string> = {
+  info: '#38bdf8',
+  success: '#10b981',
+  warning: '#f59e0b',
+  error: '#ef4444',
+};
 
 export function StatusHud({
   isClickThrough,
   toasts,
+  bgRemovalState,
   onUndo,
   onDismissToast,
   onToggleMode,
-  onUiHoverChange,
 }: StatusHudProps) {
   return (
     <>
-      {/* Subtle top-right mode badge so the user always knows whether Click-Through is active */}
+      {/* Subtle viewport edge border while Drawing Mode is active so user always sees input is captured */}
+      {!isClickThrough && (
+        <div
+          className="pointer-events-none fixed inset-0 z-20"
+          style={{
+            boxShadow: 'inset 0 0 0 2px var(--snow-accent), inset 0 0 18px var(--snow-accent-soft)',
+          }}
+          aria-hidden="true"
+        />
+      )}
+
+      {/* Top-right mode badge + live background removal progress */}
       <div
-        className="fixed right-4 top-4 z-30 flex items-center gap-2"
-        onMouseEnter={() => onUiHoverChange(true)}
-        onMouseLeave={() => onUiHoverChange(false)}
+        data-snow-ui="true"
+        className="fixed right-4 top-4 z-30 flex flex-col items-end gap-2"
       >
         <button
           type="button"
           onClick={onToggleMode}
-          title="Mod Değiştir (Ctrl+Shift+D)"
+          title={
+            isClickThrough
+              ? 'Çizim Moduna Geç (Ctrl+Shift+D)'
+              : 'Geçiş Moduna Geç (Esc / Ctrl+Shift+D)'
+          }
           className="snow-panel flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-medium transition hover:scale-[1.02]"
         >
           <span
@@ -45,61 +67,87 @@ export function StatusHud({
             <>
               <MousePointerClick className="h-3.5 w-3.5" style={{ color: '#f59e0b' }} />
               <span>Geçiş Modu</span>
+              <kbd
+                className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                style={{
+                  background: 'var(--snow-surface-subtle)',
+                  color: 'var(--snow-text-muted)',
+                }}
+              >
+                Ctrl+Shift+D
+              </kbd>
             </>
           ) : (
             <>
               <PenTool className="h-3.5 w-3.5" style={{ color: 'var(--snow-accent)' }} />
               <span>Çizim Modu</span>
+              <kbd
+                className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                style={{
+                  background: 'var(--snow-surface-subtle)',
+                  color: 'var(--snow-text-muted)',
+                }}
+              >
+                Esc
+              </kbd>
             </>
           )}
-          <kbd
-            className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
-            style={{
-              background: 'var(--snow-surface-subtle)',
-              color: 'var(--snow-text-muted)',
-            }}
-          >
-            Ctrl+Shift+D
-          </kbd>
         </button>
+
+        {bgRemovalState && (
+          <div className="snow-panel-elevated flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--snow-accent)' }} />
+            <span>
+              {bgRemovalState.stage}
+              {bgRemovalState.percent > 0 ? ` %${bgRemovalState.percent}` : '...'}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Bottom-center toast stack */}
       {toasts.length > 0 && (
         <div
-          className="fixed bottom-5 left-1/2 z-40 flex -translate-x-1/2 flex-col items-center gap-2"
-          onMouseEnter={() => onUiHoverChange(true)}
-          onMouseLeave={() => onUiHoverChange(false)}
+          data-snow-ui="true"
+          className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col items-center gap-2"
         >
-          {toasts.map((toast) => (
-            <div
-              key={toast.id}
-              className="snow-panel-elevated flex items-center gap-3 rounded-xl px-4 py-2 text-xs font-medium"
-            >
-              <span>{toast.text}</span>
-              {toast.canUndo && (
+          {toasts.map((toast) => {
+            const toneColor = TONE_COLOR[toast.tone ?? 'info'];
+            return (
+              <div
+                key={toast.id}
+                className="snow-panel-elevated flex items-center gap-2.5 rounded-xl px-3.5 py-2 text-xs font-medium"
+                style={{ borderLeft: `3px solid ${toneColor}` }}
+              >
+                <span
+                  className="h-2 w-2 shrink-0 rounded-full"
+                  style={{ background: toneColor }}
+                />
+                <span>{toast.text}</span>
+                {toast.canUndo && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUndo();
+                      onDismissToast(toast.id);
+                    }}
+                    className="snow-btn-active flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                  >
+                    <Undo2 className="h-3 w-3" />
+                    Geri Al
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    onUndo();
-                    onDismissToast(toast.id);
-                  }}
-                  className="snow-btn-active flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold"
+                  onClick={() => onDismissToast(toast.id)}
+                  className="snow-btn shrink-0 rounded p-0.5"
+                  aria-label="Kapat"
                 >
-                  <Undo2 className="h-3 w-3" />
-                  Geri Al
+                  <X className="h-3.5 w-3.5" />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onDismissToast(toast.id)}
-                className="snow-btn rounded p-0.5"
-                aria-label="Kapat"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          ))}
+              </div>
+            );
+          })}
         </div>
       )}
     </>

@@ -1,5 +1,12 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
+export interface UiRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface SaveFilePayload {
   defaultFileName: string;
   filters: Array<{ name: string; extensions: string[] }>;
@@ -17,6 +24,19 @@ export interface OpenProjectResult {
   canceled: boolean;
   filePath?: string;
   content?: string;
+  error?: string;
+}
+
+export interface OpenMediaFileEntry {
+  name: string;
+  mimeType: string;
+  dataUrl: string;
+}
+
+export interface OpenMediaFilesResult {
+  canceled: boolean;
+  files?: OpenMediaFileEntry[];
+  skipped?: string[];
   error?: string;
 }
 
@@ -45,13 +65,24 @@ const snowAPI = {
 
   toggleVisibility: (): Promise<boolean> => ipcRenderer.invoke('toggle-visibility'),
 
-  setUiHover: (hovering: boolean): void => {
-    ipcRenderer.send('ui-hover-changed', hovering);
+  setUiRects: (rects: UiRect[]): void => {
+    ipcRenderer.send('ui-rects-changed', rects);
+  },
+
+  setUiInteractionLock: (locked: boolean): void => {
+    ipcRenderer.send('ui-interaction-lock', locked);
+  },
+
+  pingPointerCheck: (): void => {
+    ipcRenderer.send('ui-pointer-ping');
   },
 
   quitApp: (): void => {
     ipcRenderer.send('quit-app');
   },
+
+  openMediaFiles: (): Promise<OpenMediaFilesResult> =>
+    ipcRenderer.invoke('open-media-files'),
 
   saveFile: (payload: SaveFilePayload): Promise<SaveFileResult> =>
     ipcRenderer.invoke('save-file', payload),
@@ -80,6 +111,12 @@ const snowAPI = {
     const listener = () => callback();
     ipcRenderer.on('global-clear-canvas', listener);
     return () => ipcRenderer.removeListener('global-clear-canvas', listener);
+  },
+
+  onSecondInstancePing: (callback: () => void): (() => void) => {
+    const listener = () => callback();
+    ipcRenderer.on('second-instance-ping', listener);
+    return () => ipcRenderer.removeListener('second-instance-ping', listener);
   },
 };
 

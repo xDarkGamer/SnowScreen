@@ -15,9 +15,29 @@ interface Snowflake {
   opacity: number;
 }
 
+function createSnowflakeSprite(): HTMLCanvasElement {
+  const size = 24;
+  const sprite = document.createElement('canvas');
+  sprite.width = size;
+  sprite.height = size;
+  const sctx = sprite.getContext('2d');
+  if (sctx) {
+    const center = size / 2;
+    const grad = sctx.createRadialGradient(center, center, 1, center, center, center);
+    grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+    grad.addColorStop(0.35, 'rgba(240, 249, 255, 0.92)');
+    grad.addColorStop(0.65, 'rgba(186, 230, 253, 0.35)');
+    grad.addColorStop(1, 'rgba(186, 230, 253, 0)');
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, size, size);
+  }
+  return sprite;
+}
+
 /**
  * Lightweight, non-blocking snowfall canvas easter egg.
- * Runs at low overhead and pauses completely when disabled.
+ * Uses a pre-rendered glow sprite and delta-time normalization so high-refresh
+ * displays animate smoothly at low CPU/GPU overhead.
  */
 export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -40,6 +60,7 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     resize();
     window.addEventListener('resize', resize);
 
+    const sprite = createSnowflakeSprite();
     const flakeCount = 58;
     const flakes: Snowflake[] = Array.from({ length: flakeCount }, () => ({
       x: Math.random() * canvas.width,
@@ -53,30 +74,32 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     }));
 
     let rafId = 0;
-    let tickCount = 0;
+    let lastTs = performance.now();
+    let elapsedTicks = 0;
 
-    const render = () => {
-      tickCount += 1;
+    const render = (now: number) => {
+      const dt = Math.min(Math.max((now - lastTs) / 16.667, 0.05), 3);
+      lastTs = now;
+      elapsedTicks += dt;
+
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       for (const f of flakes) {
-        f.y += f.speedY;
-        f.x += Math.sin(tickCount * f.swaySpeed + f.phase) * f.swayAmp;
+        f.y += f.speedY * dt;
+        f.x += Math.sin(elapsedTicks * f.swaySpeed + f.phase) * f.swayAmp * dt;
 
-        if (f.y > canvas.height + f.radius * 2) {
-          f.y = -f.radius * 2;
+        if (f.y > canvas.height + f.radius * 3) {
+          f.y = -f.radius * 3;
           f.x = Math.random() * canvas.width;
         }
-        if (f.x < -10) f.x = canvas.width + 10;
-        if (f.x > canvas.width + 10) f.x = -10;
+        if (f.x < -12) f.x = canvas.width + 12;
+        if (f.x > canvas.width + 12) f.x = -12;
 
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.radius, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(240, 249, 255, ${f.opacity})`;
-        ctx.shadowColor = 'rgba(186, 230, 253, 0.7)';
-        ctx.shadowBlur = 5;
-        ctx.fill();
+        const drawSize = f.radius * 4.4;
+        ctx.globalAlpha = f.opacity;
+        ctx.drawImage(sprite, f.x - drawSize / 2, f.y - drawSize / 2, drawSize, drawSize);
       }
+      ctx.globalAlpha = 1;
 
       rafId = requestAnimationFrame(render);
     };

@@ -6,8 +6,16 @@ export interface BgRemovalProgress {
 }
 
 function dataUrlToBlob(dataUrl: string): Blob {
-  const [header, base64] = dataUrl.split(',');
-  const mimeMatch = header.match(/data:([^;]+);base64/);
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) {
+    throw new Error('Geçersiz görsel verisi (base64 bulunamadı).');
+  }
+  const header = dataUrl.slice(0, commaIdx);
+  const base64 = dataUrl.slice(commaIdx + 1).trim();
+  if (!base64 || !header.includes(';base64')) {
+    throw new Error('Görsel verisi base64 formatında değil.');
+  }
+  const mimeMatch = header.match(/data:([^;]+);base64/i);
   const mime = mimeMatch ? mimeMatch[1] : 'image/png';
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
@@ -44,6 +52,7 @@ export async function removeImageBackgroundLocal(
 
   const config: Config = {
     model: 'isnet_fp16',
+    fetchArgs: { cache: 'force-cache' },
     output: {
       format: 'image/png',
       quality: 1,
@@ -63,6 +72,16 @@ export async function removeImageBackgroundLocal(
     },
   };
 
-  const resultBlob = await removeBackground(inputBlob, config);
-  return blobToDataUrl(resultBlob);
+  try {
+    const resultBlob = await removeBackground(inputBlob, config);
+    return await blobToDataUrl(resultBlob);
+  } catch (err) {
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    if (/fetch|network|failed to load|err_internet|offline|enotfound|timeout/i.test(rawMsg)) {
+      throw new Error(
+        'Model indirilemedi. İlk kullanımda internet bağlantısı gerekir; indirildikten sonra çevrimdışı önbellekten çalışır.',
+      );
+    }
+    throw err instanceof Error ? err : new Error(rawMsg || 'Arka plan temizlenemedi.');
+  }
 }

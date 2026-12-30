@@ -49,6 +49,8 @@ export function ImageKonvaNode({
       opacity={item.opacity}
       draggable={interactive}
       listening={interactive}
+      onMouseDown={onSelect}
+      onTouchStart={onSelect}
       onClick={onSelect}
       onTap={onSelect}
       onDragMove={onTransformOrDrag}
