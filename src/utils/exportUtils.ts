@@ -4,10 +4,21 @@ import type {
   MediaItem,
   ShapeItem,
   SnowProjectFile,
+  StepStampItem,
   StrokeItem,
+  TextItem,
 } from '../types/canvas';
+import { desktopBridge } from './desktopBridge';
 
-const VALID_STROKE_TOOLS = new Set<StrokeItem['tool']>(['pen', 'highlighter', 'eraser']);
+const VALID_STROKE_TOOLS = new Set<StrokeItem['tool']>([
+  'pen',
+  'highlighter',
+  'neon',
+  'calligraphy',
+  'dashed',
+  'rainbow',
+  'eraser',
+]);
 const VALID_SHAPE_TYPES = new Set<ShapeItem['type']>(['arrow', 'rect', 'circle', 'line']);
 
 function finiteOr(value: unknown, fallback: number): number {
@@ -58,21 +69,24 @@ async function ensurePngDataUrl(dataUrl: string): Promise<string> {
     throw new Error('PNG dönüştürme tuvali oluşturulamadı.');
   }
   ctx.drawImage(img, 0, 0);
-  return canvas.toDataURL('image/png');
+  const result = canvas.toDataURL('image/png');
+  canvas.width = 0;
+  canvas.height = 0;
+  return result;
 }
 
 /**
- * Exports a Konva stage to a high-DPI transparent PNG data URL.
+ * Exports a Konva stage to a crisp transparent PNG data URL (capped at 1.5x pixel ratio for RAM efficiency).
  */
 export function exportStageToPngDataUrl(stage: Konva.Stage): string {
   return stage.toDataURL({
     mimeType: 'image/png',
-    pixelRatio: window.devicePixelRatio || 1,
+    pixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
   });
 }
 
 /**
- * Saves any image data URL as genuine PNG bytes via Electron native dialog (or browser download fallback).
+ * Saves any image data URL as genuine PNG bytes via Tauri native dialog (or browser download fallback).
  */
 export async function savePngDataUrl(
   dataUrl: string,
@@ -80,8 +94,8 @@ export async function savePngDataUrl(
 ): Promise<{ ok: boolean; canceled?: boolean; message: string }> {
   const pngDataUrl = await ensurePngDataUrl(dataUrl);
 
-  if (window.snowAPI) {
-    const res = await window.snowAPI.saveFile({
+  if (desktopBridge.isNative()) {
+    const res = await desktopBridge.saveFile({
       defaultFileName,
       filters: [{ name: 'PNG Görsel', extensions: ['png'] }],
       content: pngDataUrl,
@@ -97,17 +111,17 @@ export async function savePngDataUrl(
 }
 
 /**
- * Captures the underlying desktop via Electron desktopCapturer and composites
+ * Captures the underlying desktop via native Win32 BitBlt capture and composites
  * the SnowScreen transparent canvas on top into a single PNG.
  */
 export async function saveFullDesktopScreenshot(
   overlayDataUrl: string,
 ): Promise<{ ok: boolean; canceled?: boolean; message: string }> {
-  if (!window.snowAPI) {
+  if (!desktopBridge.isNative()) {
     return savePngDataUrl(overlayDataUrl, `snowscreen-ekran-${timestampSuffix()}.png`);
   }
 
-  const capture = await window.snowAPI.captureDesktop();
+  const capture = await desktopBridge.captureDesktop();
   if (!capture.ok || !capture.dataUrl) {
     return {
       ok: false,
@@ -139,6 +153,8 @@ export async function saveFullDesktopScreenshot(
   ctx.drawImage(overlayImg, 0, 0, composite.width, composite.height);
 
   const mergedDataUrl = composite.toDataURL('image/png');
+  composite.width = 0;
+  composite.height = 0;
   return savePngDataUrl(mergedDataUrl, `snowscreen-tam-ekran-${timestampSuffix()}.png`);
 }
 
@@ -158,8 +174,8 @@ export async function saveSnowProject(
   const json = JSON.stringify(project, null, 2);
   const defaultFileName = `snowscreen-proje-${timestampSuffix()}.snow`;
 
-  if (window.snowAPI) {
-    const res = await window.snowAPI.saveFile({
+  if (desktopBridge.isNative()) {
+    const res = await desktopBridge.saveFile({
       defaultFileName,
       filters: [{ name: 'SnowScreen Projesi (.snow)', extensions: ['snow'] }],
       content: json,
@@ -194,10 +210,24 @@ function sanitizeStroke(raw: unknown): StrokeItem | null {
   }
   if (points.length < 2) return null;
 
+  let widths: number[] | undefined;
+  if (Array.isArray(s.widths)) {
+    const cleanWidths: number[] = [];
+    for (const w of s.widths) {
+      if (typeof w === 'number' && Number.isFinite(w)) {
+        cleanWidths.push(clamp(w, 0.5, 160));
+      }
+    }
+    if (cleanWidths.length > 0) {
+      widths = cleanWidths;
+    }
+  }
+
   return {
     id: s.id,
     tool: s.tool as StrokeItem['tool'],
     points,
+    widths,
     color: typeof s.color === 'string' && s.color ? s.color : '#0ea5e9',
     strokeWidth: clamp(finiteOr(s.strokeWidth, 5), 1, 160),
     opacity: clamp(finiteOr(s.opacity, 1), 0.1, 1),
@@ -225,6 +255,7 @@ function sanitizeShape(raw: unknown): ShapeItem | null {
     color: typeof s.color === 'string' && s.color ? s.color : '#0ea5e9',
     strokeWidth: clamp(finiteOr(s.strokeWidth, 5), 1, 160),
     opacity: clamp(finiteOr(s.opacity, 1), 0.1, 1),
+    presetId: typeof s.presetId === 'string' ? s.presetId : undefined,
   };
 }
 
@@ -246,6 +277,7 @@ function sanitizeMediaItem(raw: unknown): MediaItem | null {
     scaleX: finiteOr(m.scaleX, 1) || 1,
     scaleY: finiteOr(m.scaleY, 1) || 1,
     opacity: clamp(finiteOr(m.opacity, 1), 0.1, 1),
+    presetId: typeof m.presetId === 'string' ? m.presetId : undefined,
   };
 
   if (m.kind === 'gif') {
@@ -268,8 +300,47 @@ function sanitizeMediaItem(raw: unknown): MediaItem | null {
   return null;
 }
 
+function sanitizeTextItem(raw: unknown): TextItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const t = raw as Record<string, unknown>;
+  if (typeof t.id !== 'string' || !t.id) return null;
+  if (typeof t.text !== 'string' || !t.text.trim()) return null;
+
+  return {
+    id: t.id,
+    text: t.text.slice(0, 500),
+    x: finiteOr(t.x, 40),
+    y: finiteOr(t.y, 40),
+    fontSize: clamp(finiteOr(t.fontSize, 28), 12, 144),
+    color: typeof t.color === 'string' && t.color ? t.color : '#0ea5e9',
+    rotation: finiteOr(t.rotation, 0),
+    scaleX: finiteOr(t.scaleX, 1) || 1,
+    scaleY: finiteOr(t.scaleY, 1) || 1,
+    opacity: clamp(finiteOr(t.opacity, 1), 0.1, 1),
+    presetId: typeof t.presetId === 'string' ? t.presetId : undefined,
+  };
+}
+
+function sanitizeStepItem(raw: unknown): StepStampItem | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const st = raw as Record<string, unknown>;
+  if (typeof st.id !== 'string' || !st.id) return null;
+
+  return {
+    id: st.id,
+    number: Math.max(1, Math.round(finiteOr(st.number, 1))),
+    x: finiteOr(st.x, 40),
+    y: finiteOr(st.y, 40),
+    radius: clamp(finiteOr(st.radius, 18), 12, 48),
+    color: typeof st.color === 'string' && st.color ? st.color : '#0ea5e9',
+    opacity: clamp(finiteOr(st.opacity, 1), 0.1, 1),
+    presetId: typeof st.presetId === 'string' ? st.presetId : undefined,
+  };
+}
+
 /**
  * Validates, sanitizes, and parses a .snow JSON string into a CanvasDocument.
+ * Backwards compatible with v1/v2.0.0 files missing texts/steps arrays.
  */
 export function parseSnowProjectJson(rawJson: string): CanvasDocument {
   let parsed: Partial<SnowProjectFile>;
@@ -290,19 +361,27 @@ export function parseSnowProjectJson(rawJson: string): CanvasDocument {
     throw new Error('Geçersiz .snow proje dosyası.');
   }
 
-  const strokes = parsed.document.strokes
-    .map(sanitizeStroke)
-    .filter((item): item is StrokeItem => item !== null);
-  const shapes = parsed.document.shapes
-    .map(sanitizeShape)
-    .filter((item): item is ShapeItem => item !== null);
-  const mediaItems = parsed.document.mediaItems
-    .map(sanitizeMediaItem)
-    .filter((item): item is MediaItem => item !== null);
+  const rawDoc = parsed.document as unknown as Record<string, unknown>;
 
   return {
-    strokes,
-    shapes,
-    mediaItems,
+    strokes: parsed.document.strokes
+      .map(sanitizeStroke)
+      .filter((item): item is StrokeItem => item !== null),
+    shapes: parsed.document.shapes
+      .map(sanitizeShape)
+      .filter((item): item is ShapeItem => item !== null),
+    mediaItems: parsed.document.mediaItems
+      .map(sanitizeMediaItem)
+      .filter((item): item is MediaItem => item !== null),
+    texts: Array.isArray(rawDoc.texts)
+      ? rawDoc.texts
+          .map(sanitizeTextItem)
+          .filter((item): item is TextItem => item !== null)
+      : [],
+    steps: Array.isArray(rawDoc.steps)
+      ? rawDoc.steps
+          .map(sanitizeStepItem)
+          .filter((item): item is StepStampItem => item !== null)
+      : [],
   };
 }

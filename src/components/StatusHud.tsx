@@ -1,9 +1,21 @@
-import { Loader2, MousePointerClick, PenTool, Undo2, X } from 'lucide-react';
-import type { ToastMessage } from '../types/canvas';
+import {
+  Loader2,
+  MousePointerClick,
+  Move,
+  PenTool,
+  Presentation,
+  Sun,
+  Undo2,
+  X,
+} from 'lucide-react';
+import type { BoardMode, ToastMessage } from '../types/canvas';
 import type { ActiveBgRemovalState } from './MediaContextMenu';
 
 interface StatusHudProps {
   isClickThrough: boolean;
+  unlockedMediaId: string | null;
+  spotlightEnabled: boolean;
+  boardMode: BoardMode;
   toasts: ToastMessage[];
   bgRemovalState: ActiveBgRemovalState | null;
   onUndo: () => void;
@@ -20,6 +32,9 @@ const TONE_COLOR: Record<NonNullable<ToastMessage['tone']>, string> = {
 
 export function StatusHud({
   isClickThrough,
+  unlockedMediaId,
+  spotlightEnabled,
+  boardMode,
   toasts,
   bgRemovalState,
   onUndo,
@@ -28,7 +43,6 @@ export function StatusHud({
 }: StatusHudProps) {
   return (
     <>
-      {/* Subtle viewport edge border while Drawing Mode is active so user always sees input is captured */}
       {!isClickThrough && (
         <div
           className="pointer-events-none fixed inset-0 z-20"
@@ -39,10 +53,10 @@ export function StatusHud({
         />
       )}
 
-      {/* Top-right mode badge + live background removal progress */}
+      {/* Top-right mode badge + active state indicators */}
       <div
         data-snow-ui="true"
-        className="fixed right-4 top-4 z-30 flex flex-col items-end gap-2"
+        className="fixed right-4 top-4 z-30 flex flex-col items-end gap-1.5"
       >
         <button
           type="button"
@@ -93,6 +107,27 @@ export function StatusHud({
             </>
           )}
         </button>
+
+        {isClickThrough && unlockedMediaId && (
+          <div className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium">
+            <Move className="h-3.5 w-3.5" style={{ color: '#f59e0b' }} />
+            <span>Serbest Taşıma · Çift tıkla / Esc ile kilitle</span>
+          </div>
+        )}
+
+        {spotlightEnabled && (
+          <div className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium">
+            <Sun className="h-3.5 w-3.5" style={{ color: '#facc15' }} />
+            <span>Spot Işığı Açık · S / Esc</span>
+          </div>
+        )}
+
+        {boardMode !== 'transparent' && (
+          <div className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium">
+            <Presentation className="h-3.5 w-3.5" style={{ color: 'var(--snow-accent)' }} />
+            <span>{boardMode === 'whiteboard' ? 'Beyaz Tahta' : 'Kara Tahta'}</span>
+          </div>
+        )}
 
         {bgRemovalState && (
           <div className="snow-panel-elevated flex items-center gap-2 rounded-full px-3 py-1 text-[11px] font-medium">

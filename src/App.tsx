@@ -8,9 +8,12 @@ import {
 } from './components/MediaContextMenu';
 import { SnowCanvas, type SelectionBounds } from './components/SnowCanvas';
 import { SnowfallOverlay } from './components/SnowfallOverlay';
+import { SpotlightOverlay } from './components/SpotlightOverlay';
+import { StartupSplash } from './components/StartupSplash';
 import { StatusHud } from './components/StatusHud';
 import { useSnowStore } from './store/useSnowStore';
-import { removeImageBackgroundLocal } from './utils/bgRemoval';
+import type { BoardMode, PresetId } from './types/canvas';
+import { desktopBridge } from './utils/desktopBridge';
 import {
   exportStageToPngDataUrl,
   parseSnowProjectJson,
@@ -20,8 +23,10 @@ import {
 } from './utils/exportUtils';
 import { decodeGifDataUrl } from './utils/gifDecoder';
 import { createId } from './utils/id';
+import { buildPresetScene, PRESET_CATALOG } from './utils/presets';
 
 const MAX_IMPORT_DIM = 480;
+const BOARD_CYCLE: BoardMode[] = ['transparent', 'whiteboard', 'blackboard'];
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -80,6 +85,13 @@ export function App() {
     setColor,
     strokeWidth,
     setStrokeWidth,
+    stabilizerEnabled,
+    setStabilizerEnabled,
+    boardMode,
+    setBoardMode,
+    spotlightEnabled,
+    setSpotlightEnabled,
+    activePresetId,
     theme,
     setTheme,
     snowfallEnabled,
@@ -101,9 +113,15 @@ export function App() {
     addStroke,
     addShape,
     updateShape,
+    addText,
+    updateText,
+    addStepStamp,
+    updateStepStamp,
     addMediaItem,
     updateMediaItem,
     reorderMediaItem,
+    applyPresetItems,
+    clearPresetItems,
     deleteSelection,
     clearCanvas,
     loadDocument,
@@ -117,12 +135,17 @@ export function App() {
   const [selectionBounds, setSelectionBounds] = useState<SelectionBounds | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [bgRemovalState, setBgRemovalState] = useState<ActiveBgRemovalState | null>(null);
+  const [unlockedMediaId, setUnlockedMediaId] = useState<string | null>(null);
+  const [spotlightRadius, setSpotlightRadius] = useState<number>(150);
 
   const documentRef = useRef(canvasDocument);
   documentRef.current = canvasDocument;
 
   const isClickThroughRef = useRef(isClickThrough);
   isClickThroughRef.current = isClickThrough;
+
+  const unlockedMediaIdRef = useRef(unlockedMediaId);
+  unlockedMediaIdRef.current = unlockedMediaId;
 
   const bgRemovalActiveRef = useRef(false);
   bgRemovalActiveRef.current = bgRemovalState !== null;
@@ -134,28 +157,64 @@ export function App() {
   pushToastRef.current = pushToast;
 
   const enterDrawingMode = useCallback(() => {
+    setUnlockedMediaId(null);
     if (!isClickThroughRef.current) return;
-    if (window.snowAPI) {
-      void window.snowAPI.setClickThrough(false);
+    if (desktopBridge.isNative()) {
+      void desktopBridge.setClickThrough(false);
     } else {
       setIsClickThrough(false);
     }
   }, [setIsClickThrough]);
 
   const enterClickThroughMode = useCallback(() => {
+    setUnlockedMediaId(null);
     if (isClickThroughRef.current) return;
-    if (window.snowAPI) {
-      void window.snowAPI.setClickThrough(true);
+    if (desktopBridge.isNative()) {
+      void desktopBridge.setClickThrough(true);
     } else {
       setIsClickThrough(true);
       setSelection(null);
     }
   }, [setIsClickThrough, setSelection]);
 
-  // Centralized main-process UI hit-rect reporter & pointer lock
+  // Clear unlocked media id if that item gets deleted or Drawing Mode opens
   useEffect(() => {
-    const api = window.snowAPI;
-    if (!api) return;
+    if (!isClickThrough && unlockedMediaId !== null) {
+      setUnlockedMediaId(null);
+      return;
+    }
+    if (
+      unlockedMediaId !== null &&
+      !canvasDocument.mediaItems.some((m) => m.id === unlockedMediaId)
+    ) {
+      setUnlockedMediaId(null);
+      setSelection(null);
+    }
+  }, [canvasDocument.mediaItems, isClickThrough, setSelection, unlockedMediaId]);
+
+  // Report media bounding boxes to Rust backend for native double-click detection in Geçiş Modu
+  useEffect(() => {
+    const rects = canvasDocument.mediaItems.map((m) => ({
+      id: m.id,
+      x: Math.round(m.x),
+      y: Math.round(m.y),
+      width: Math.round(m.width * Math.abs(m.scaleX || 1)),
+      height: Math.round(m.height * Math.abs(m.scaleY || 1)),
+    }));
+    desktopBridge.setMediaRects(rects);
+  }, [canvasDocument.mediaItems]);
+
+  // Reveal native Tauri window after initial React mount (eliminates white flash)
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      desktopBridge.revealWindow();
+    });
+    return () => cancelAnimationFrame(rafId);
+  }, []);
+
+  // Centralized Rust UI hit-rect reporter & pointer lock
+  useEffect(() => {
+    if (!desktopBridge.isNative()) return;
 
     let rafId = 0;
     let pingRafId = 0;
@@ -177,10 +236,26 @@ export function App() {
           });
         }
       }
+
+      // Include padded unlocked GIF/photo bounds so user can freely drag & resize it in Geçiş Modu
+      const unlockedId = unlockedMediaIdRef.current;
+      if (isClickThroughRef.current && unlockedId) {
+        const item = documentRef.current.mediaItems.find((m) => m.id === unlockedId);
+        if (item) {
+          const pad = 28;
+          rects.push({
+            x: Math.round(item.x - pad),
+            y: Math.round(item.y - pad),
+            width: Math.round(item.width * Math.abs(item.scaleX || 1) + pad * 2),
+            height: Math.round(item.height * Math.abs(item.scaleY || 1) + pad * 2),
+          });
+        }
+      }
+
       const sig = JSON.stringify(rects);
       if (sig !== lastSignature) {
         lastSignature = sig;
-        api.setUiRects(rects);
+        desktopBridge.setUiRects(rects);
       }
     };
 
@@ -202,10 +277,12 @@ export function App() {
 
     const handleMouseDownCapture = (e: MouseEvent) => {
       const target = e.target;
-      if (target instanceof Element && target.closest('[data-snow-ui="true"]')) {
+      const inUi = target instanceof Element && target.closest('[data-snow-ui="true"]');
+      const inUnlocked = isClickThroughRef.current && unlockedMediaIdRef.current !== null;
+      if (inUi || inUnlocked) {
         if (!interactionLocked) {
           interactionLocked = true;
-          api.setUiInteractionLock(true);
+          desktopBridge.setUiInteractionLock(true);
         }
       }
     };
@@ -213,19 +290,19 @@ export function App() {
     const releaseLock = () => {
       if (interactionLocked) {
         interactionLocked = false;
-        api.setUiInteractionLock(false);
+        desktopBridge.setUiInteractionLock(false);
         scheduleReport();
       }
     };
 
     const handleMouseMove = (e: MouseEvent) => {
-      if (!isClickThroughRef.current || interactionLocked) return;
+      if (!isClickThroughRef.current || interactionLocked || unlockedMediaIdRef.current) return;
       const target = e.target;
       const overUi = target instanceof Element && target.closest('[data-snow-ui="true"]');
       if (!overUi && pingRafId === 0) {
         pingRafId = requestAnimationFrame(() => {
           pingRafId = 0;
-          api.pingPointerCheck();
+          desktopBridge.pingPointerCheck();
         });
       }
     };
@@ -247,23 +324,26 @@ export function App() {
       window.removeEventListener('blur', releaseLock);
       window.removeEventListener('mousemove', handleMouseMove);
       if (interactionLocked) {
-        api.setUiInteractionLock(false);
+        desktopBridge.setUiInteractionLock(false);
       }
     };
-  }, []);
+  }, [canvasDocument.mediaItems, isClickThrough, unlockedMediaId]);
 
-  // Sync initial Electron state & subscribe once to global shortcut / tray events
+  // Sync initial Tauri state & subscribe to global shortcuts / tray / double-click events
   useEffect(() => {
-    const api = window.snowAPI;
-    if (!api) return;
+    if (!desktopBridge.isNative()) return;
 
-    api.getInitialState().then((initial) => {
-      setIsClickThrough(initial.isClickThrough);
-      setIsOverlayVisible(initial.isOverlayVisible);
-    });
+    desktopBridge
+      .getInitialState()
+      .then((initial) => {
+        setIsClickThrough(initial.isClickThrough);
+        setIsOverlayVisible(initial.isOverlayVisible);
+      })
+      .catch(() => {});
 
-    const unsubMode = api.onModeChanged((clickThrough) => {
+    const unsubMode = desktopBridge.onModeChanged((clickThrough) => {
       setIsClickThrough(clickThrough);
+      setUnlockedMediaId(null);
       if (clickThrough) {
         setSelection(null);
       }
@@ -275,19 +355,41 @@ export function App() {
       );
     });
 
-    const unsubVis = api.onVisibilityChanged((visible) => {
+    const unsubVis = desktopBridge.onVisibilityChanged((visible) => {
       setIsOverlayVisible(visible);
+      if (!visible) {
+        setUnlockedMediaId(null);
+      }
     });
 
-    const unsubClear = api.onGlobalClearCanvas(() => {
+    const unsubClear = desktopBridge.onGlobalClearCanvas(() => {
       clearCanvasRef.current();
     });
 
-    const unsubSecond = api.onSecondInstancePing(() => {
+    const unsubSecond = desktopBridge.onSecondInstancePing(() => {
       pushToastRef.current(
         'SnowScreen zaten çalışıyor — Çizim/Geçiş için Ctrl+Shift+D.',
         'info',
       );
+    });
+
+    const unsubDblClick = desktopBridge.onMediaDoubleClicked((mediaId) => {
+      if (!isClickThroughRef.current) return;
+      const exists = documentRef.current.mediaItems.some((m) => m.id === mediaId);
+      if (!exists) return;
+
+      if (unlockedMediaIdRef.current === mediaId) {
+        setUnlockedMediaId(null);
+        setSelection(null);
+        pushToastRef.current('Görsel tekrar geçiş moduna kilitlendi.', 'info');
+      } else {
+        setUnlockedMediaId(mediaId);
+        setSelection({ kind: 'media', id: mediaId });
+        pushToastRef.current(
+          'Serbest taşıma açıldı — sürükle/boyutlandır, kilitlemek için çift tıkla veya Esc.',
+          'success',
+        );
+      }
     });
 
     return () => {
@@ -295,8 +397,48 @@ export function App() {
       unsubVis();
       unsubClear();
       unsubSecond();
+      unsubDblClick();
     };
   }, [setIsClickThrough, setIsOverlayVisible, setSelection]);
+
+  const handleCycleBoardMode = useCallback(() => {
+    setBoardMode((prev) => {
+      const next = BOARD_CYCLE[(BOARD_CYCLE.indexOf(prev) + 1) % BOARD_CYCLE.length];
+      pushToast(
+        next === 'transparent'
+          ? 'Tahta modu: Şeffaf Overlay'
+          : next === 'whiteboard'
+            ? 'Tahta modu: Beyaz Tahta'
+            : 'Tahta modu: Kara Tahta',
+        'info',
+      );
+      return next;
+    });
+  }, [pushToast, setBoardMode]);
+
+  const handleApplyPreset = useCallback(
+    (presetId: PresetId) => {
+      const scene = buildPresetScene(presetId, window.innerWidth, window.innerHeight);
+      const meta = PRESET_CATALOG.find((p) => p.id === presetId);
+      applyPresetItems(presetId, {
+        mediaItems: scene.mediaItems,
+        texts: scene.texts,
+      });
+      if (scene.enableSnowfall) {
+        setSnowfallEnabled(true);
+      }
+      pushToast(
+        `${meta?.emoji ?? '✨'} ${meta?.name ?? 'Preset'} (${window.innerWidth}×${window.innerHeight}) uygulandı!`,
+        'success',
+      );
+    },
+    [applyPresetItems, pushToast, setSnowfallEnabled],
+  );
+
+  const handleClearPreset = useCallback(() => {
+    clearPresetItems();
+    pushToast('Sahne preseti kaldırıldı.', 'info');
+  }, [clearPresetItems, pushToast]);
 
   const importMediaDataUrl = useCallback(
     async (
@@ -385,7 +527,6 @@ export function App() {
         const file = list[idx];
         const lower = file.name.toLowerCase();
 
-        // Support dropping a .snow project file directly onto the canvas
         if (lower.endsWith('.snow')) {
           try {
             const text = await file.text();
@@ -412,11 +553,7 @@ export function App() {
         try {
           const dataUrl = await readFileAsDataUrl(file);
           await importMediaDataUrl(
-            {
-              name: file.name || 'gorsel.png',
-              mimeType: file.type,
-              dataUrl,
-            },
+            { name: file.name || 'gorsel.png', mimeType: file.type, dataUrl },
             dropPoint,
             idx * 24,
           );
@@ -433,9 +570,9 @@ export function App() {
   );
 
   const handlePickMediaFiles = useCallback(async () => {
-    if (window.snowAPI) {
+    if (desktopBridge.isNative()) {
       try {
-        const res = await window.snowAPI.openMediaFiles();
+        const res = await desktopBridge.openMediaFiles();
         if (res.canceled) return;
         if (res.error) {
           pushToast(res.error, 'error');
@@ -470,6 +607,7 @@ export function App() {
     fileInputRef.current?.click();
   }, [importMediaDataUrl, pushToast]);
 
+  // Lazy-load heavy @imgly/background-removal WASM module ONLY on user request (0 startup RAM!)
   const handleRemoveBackground = useCallback(
     async (itemId: string) => {
       if (bgRemovalActiveRef.current) {
@@ -483,9 +621,10 @@ export function App() {
       if (!target || target.kind !== 'image') return;
 
       bgRemovalActiveRef.current = true;
-      setBgRemovalState({ itemId, stage: 'Başlatılıyor', percent: 5 });
+      setBgRemovalState({ itemId, stage: 'Motor hazırlanıyor', percent: 2 });
 
       try {
+        const { removeImageBackgroundLocal } = await import('./utils/bgRemoval');
         const transparentPng = await removeImageBackgroundLocal(target.dataUrl, (p) => {
           setBgRemovalState({ itemId, stage: p.stage, percent: p.percent });
         });
@@ -498,14 +637,7 @@ export function App() {
           return;
         }
 
-        updateMediaItem(
-          itemId,
-          {
-            dataUrl: transparentPng,
-            bgRemoved: true,
-          },
-          true,
-        );
+        updateMediaItem(itemId, { dataUrl: transparentPng, bgRemoved: true }, true);
         pushToast('Arka plan başarıyla temizlendi (Şeffaf PNG)!', 'success');
       } catch (err) {
         console.error('[SnowScreen] Background removal failed:', err);
@@ -521,9 +653,6 @@ export function App() {
     [pushToast, updateMediaItem],
   );
 
-  /**
-   * Captures the Konva Stage cleanly with Transformer handles temporarily hidden.
-   */
   const captureCleanStageDataUrl = useCallback((): string | null => {
     const stage = stageRef.current;
     if (!stage) return null;
@@ -588,9 +717,9 @@ export function App() {
   }, [pushToast]);
 
   const handleOpenProject = useCallback(async () => {
-    if (window.snowAPI) {
+    if (desktopBridge.isNative()) {
       try {
-        const res = await window.snowAPI.openProject();
+        const res = await desktopBridge.openProject();
         if (res.canceled) return;
         if (res.error || !res.content) {
           pushToast(res.error ?? 'Proje okunamadı.', 'error');
@@ -608,7 +737,7 @@ export function App() {
     projectInputRef.current?.click();
   }, [enterDrawingMode, loadDocument, pushToast]);
 
-  // Clipboard paste (Ctrl+V) for images & GIFs
+  // Clipboard paste (Ctrl+V)
   useEffect(() => {
     const handlePaste = (e: ClipboardEvent) => {
       if (isClickThrough) return;
@@ -639,10 +768,30 @@ export function App() {
     return () => window.removeEventListener('paste', handlePaste);
   }, [importFiles, isClickThrough]);
 
-  // Local keyboard shortcuts when SnowScreen is focused in Drawing Mode
+  // Ctrl + MouseWheel brush thickness adjustment in Drawing Mode
+  useEffect(() => {
+    const handleWheel = (e: WheelEvent) => {
+      if (isClickThrough || !(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      setStrokeWidth((prev) => Math.max(1, Math.min(36, prev + (e.deltaY < 0 ? 1 : -1))));
+    };
+    window.addEventListener('wheel', handleWheel, { passive: false });
+    return () => window.removeEventListener('wheel', handleWheel);
+  }, [isClickThrough, setStrokeWidth]);
+
+  // Local keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isClickThrough || e.defaultPrevented) return;
+      if (e.defaultPrevented) return;
+
+      // Always allow Esc to lock unlocked media even in Geçiş Modu
+      if (isClickThrough) {
+        if (e.key === 'Escape' && unlockedMediaId) {
+          setUnlockedMediaId(null);
+          setSelection(null);
+        }
+        return;
+      }
 
       const target = e.target as HTMLElement | null;
       if (
@@ -690,7 +839,12 @@ export function App() {
       }
 
       if (e.key === 'Escape') {
-        if (selection) {
+        if (unlockedMediaId) {
+          setUnlockedMediaId(null);
+          setSelection(null);
+        } else if (spotlightEnabled) {
+          setSpotlightEnabled(false);
+        } else if (selection) {
           setSelection(null);
         } else {
           enterClickThroughMode();
@@ -698,16 +852,22 @@ export function App() {
         return;
       }
 
-      // Quick single-key tool switching (no modifier keys)
       if (!mod && !e.altKey) {
         if (key === 'v') setTool('select');
         else if (key === 'p') setTool('pen');
         else if (key === 'h') setTool('highlighter');
+        else if (key === 'f') setTool('laser');
         else if (key === 'e') setTool('eraser');
         else if (key === 'a') setTool('arrow');
         else if (key === 'r') setTool('rect');
         else if (key === 'o') setTool('circle');
         else if (key === 'l') setTool('line');
+        else if (key === 't') setTool('text');
+        else if (key === 'n') setTool('step');
+        else if (key === 's') setSpotlightEnabled((v) => !v);
+        else if (key === 'b') handleCycleBoardMode();
+        else if (e.key === '[') setStrokeWidth((w) => Math.max(1, w - 1));
+        else if (e.key === ']') setStrokeWidth((w) => Math.min(36, w + 1));
       }
     };
 
@@ -717,17 +877,22 @@ export function App() {
     clearCanvas,
     deleteSelection,
     enterClickThroughMode,
+    handleCycleBoardMode,
     handleOpenProject,
     handleSaveProject,
     isClickThrough,
     redo,
     selection,
     setSelection,
+    setSpotlightEnabled,
+    setStrokeWidth,
     setTool,
+    spotlightEnabled,
     undo,
+    unlockedMediaId,
   ]);
 
-  // Drag & Drop handlers on window
+  // Drag & Drop handlers
   const dragDepthRef = useRef(0);
   const resetDragState = useCallback(() => {
     dragDepthRef.current = 0;
@@ -735,9 +900,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (isClickThrough) {
-      resetDragState();
-    }
+    if (isClickThrough) resetDragState();
   }, [isClickThrough, resetDragState]);
 
   useEffect(() => {
@@ -768,9 +931,7 @@ export function App() {
     if (isClickThrough || !hasDraggedFiles(e.dataTransfer)) return;
     e.preventDefault();
     dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
-    if (dragDepthRef.current === 0) {
-      setIsDraggingFile(false);
-    }
+    if (dragDepthRef.current === 0) setIsDraggingFile(false);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -787,8 +948,9 @@ export function App() {
   };
 
   const handleToggleClickThrough = () => {
-    if (window.snowAPI) {
-      void window.snowAPI.toggleClickThrough();
+    setUnlockedMediaId(null);
+    if (desktopBridge.isNative()) {
+      void desktopBridge.toggleClickThrough();
     } else {
       setIsClickThrough((prev) => {
         const next = !prev;
@@ -799,12 +961,18 @@ export function App() {
   };
 
   const handleToggleVisibility = () => {
-    if (window.snowAPI) {
-      void window.snowAPI.toggleVisibility();
+    if (desktopBridge.isNative()) {
+      void desktopBridge.toggleVisibility();
     } else {
       setIsOverlayVisible((prev) => !prev);
     }
   };
+
+  const isUnlockedInPassThrough =
+    isClickThrough &&
+    unlockedMediaId !== null &&
+    selection?.kind === 'media' &&
+    selection.id === unlockedMediaId;
 
   return (
     <div
@@ -814,7 +982,6 @@ export function App() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      {/* Hidden native file inputs for browser-fallback media & .snow project loading */}
       <input
         ref={fileInputRef}
         type="file"
@@ -851,7 +1018,6 @@ export function App() {
         }}
       />
 
-      {/* Interactive Konva Overlay Canvas */}
       <SnowCanvas
         stageRef={stageRef}
         transformerLayerRef={transformerLayerRef}
@@ -859,41 +1025,68 @@ export function App() {
         tool={tool}
         color={color}
         strokeWidth={strokeWidth}
+        stabilizerEnabled={stabilizerEnabled}
+        boardMode={boardMode}
         isClickThrough={isClickThrough}
+        unlockedMediaId={unlockedMediaId}
         selection={selection}
         onSelect={setSelection}
+        onUnlockMedia={(id) => {
+          setUnlockedMediaId(id);
+          if (id === null) setSelection(null);
+        }}
         onSelectionBoundsChange={setSelectionBounds}
         onAddStroke={addStroke}
         onAddShape={addShape}
         onUpdateShape={updateShape}
+        onAddText={addText}
+        onUpdateText={updateText}
+        onAddStepStamp={addStepStamp}
+        onUpdateStepStamp={updateStepStamp}
         onUpdateMediaItem={updateMediaItem}
       />
 
-      {/* Non-blocking Snowfall Easter Egg */}
       <SnowfallOverlay enabled={snowfallEnabled} />
 
-      {/* Selected Image / GIF / Shape Floating Context Menu */}
+      <SpotlightOverlay
+        enabled={spotlightEnabled}
+        radius={spotlightRadius}
+        onChangeRadius={setSpotlightRadius}
+      />
+
       <MediaContextMenu
         selection={selection}
         bounds={selectionBounds}
         mediaItems={canvasDocument.mediaItems}
         shapes={canvasDocument.shapes}
+        texts={canvasDocument.texts}
+        steps={canvasDocument.steps}
         isClickThrough={isClickThrough}
+        isUnlockedInPassThrough={isUnlockedInPassThrough}
         bgRemovalState={bgRemovalState}
         onRemoveBackground={handleRemoveBackground}
+        onLockUnlockedMedia={() => {
+          setUnlockedMediaId(null);
+          setSelection(null);
+        }}
         onBeginHistorySnapshot={beginHistorySnapshot}
         onUpdateMediaItem={updateMediaItem}
         onUpdateShape={updateShape}
+        onUpdateText={updateText}
+        onUpdateStepStamp={updateStepStamp}
         onReorderMedia={reorderMediaItem}
         onDelete={deleteSelection}
         onToast={(text, tone) => pushToast(text, tone)}
       />
 
-      {/* Draggable & Collapsible Floating Toolbar */}
       <FloatingToolbar
         tool={tool}
         color={color}
         strokeWidth={strokeWidth}
+        stabilizerEnabled={stabilizerEnabled}
+        boardMode={boardMode}
+        spotlightEnabled={spotlightEnabled}
+        activePresetId={activePresetId}
         theme={theme}
         snowfallEnabled={snowfallEnabled}
         isClickThrough={isClickThrough}
@@ -902,6 +1095,11 @@ export function App() {
         onSelectTool={setTool}
         onChangeColor={setColor}
         onChangeStrokeWidth={setStrokeWidth}
+        onToggleStabilizer={() => setStabilizerEnabled((v) => !v)}
+        onCycleBoardMode={handleCycleBoardMode}
+        onToggleSpotlight={() => setSpotlightEnabled((v) => !v)}
+        onApplyPreset={handleApplyPreset}
+        onClearPreset={handleClearPreset}
         onChangeTheme={setTheme}
         onToggleSnowfall={() => setSnowfallEnabled((v) => !v)}
         onToggleClickThrough={handleToggleClickThrough}
@@ -914,12 +1112,14 @@ export function App() {
         onExportFullScreenshot={() => void handleExportFullScreenshot()}
         onSaveProject={() => void handleSaveProject()}
         onOpenProject={() => void handleOpenProject()}
-        onQuit={() => window.snowAPI?.quitApp()}
+        onQuit={() => desktopBridge.quitApp()}
       />
 
-      {/* Mode Badge, Edge Frame, BG Progress & Toast Notifications */}
       <StatusHud
         isClickThrough={isClickThrough}
+        unlockedMediaId={unlockedMediaId}
+        spotlightEnabled={spotlightEnabled}
+        boardMode={boardMode}
         toasts={toasts}
         bgRemovalState={bgRemovalState}
         onUndo={undo}
@@ -927,8 +1127,9 @@ export function App() {
         onToggleMode={handleToggleClickThrough}
       />
 
-      {/* File Drag & Drop Indicator */}
       <DropZoneOverlay visible={isDraggingFile} />
+
+      <StartupSplash version="v2.0.1" />
     </div>
   );
 }

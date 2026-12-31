@@ -8,6 +8,7 @@ interface GifKonvaImageProps {
   item: GifMediaItem;
   interactive: boolean;
   onSelect: () => void;
+  onDblClick?: () => void;
   onChange: (patch: Partial<GifMediaItem>) => void;
   onTransformOrDrag?: () => void;
   registerNode: (id: string, node: Konva.Node | null) => void;
@@ -21,6 +22,7 @@ export function GifKonvaImage({
   item,
   interactive,
   onSelect,
+  onDblClick,
   onChange,
   onTransformOrDrag,
   registerNode,
@@ -58,14 +60,12 @@ export function GifKonvaImage({
     const safeIdx = frameIndexRef.current % totalFrames;
     frameIndexRef.current = safeIdx;
 
-    // Immediately show current frame
     const node = nodeRef.current;
     if (node) {
       node.image(decoded.frames[safeIdx].canvas);
       node.getLayer()?.batchDraw();
     }
 
-    // Stop RAF loop completely when paused or single-frame GIF
     if (!item.isPlaying || totalFrames === 1) return;
 
     let rafId = 0;
@@ -81,7 +81,6 @@ export function GifKonvaImage({
       let currentFrame = decoded.frames[frameIndexRef.current % totalFrames];
       let advanced = false;
 
-      // Guard loop count in case of high speed multiplier or throttled frames
       let steps = 0;
       while (elapsedRef.current >= currentFrame.delayMs && steps < 8) {
         elapsedRef.current -= currentFrame.delayMs;
@@ -133,6 +132,8 @@ export function GifKonvaImage({
       onTouchStart={onSelect}
       onClick={onSelect}
       onTap={onSelect}
+      onDblClick={onDblClick}
+      onDblTap={onDblClick}
       onDragMove={onTransformOrDrag}
       onTransform={onTransformOrDrag}
       onDragEnd={(e) => {

@@ -22,11 +22,54 @@ jobs:
           node-version: 22
           cache: npm
 
+      - name: Setup Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build artifacts
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
       - name: Install dependencies
         run: npm ci
 
-      - name: Build Windows NSIS Installer & Portable .exe
+      - name: Generate app icons
+        run: npm run generate:icons
+
+      - name: Typecheck frontend
+        run: npm run typecheck
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build Windows NSIS Installer & Portable .exe (Tauri v2)
         run: npm run package:win
+
+      - name: Stage Windows release executables
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          OUT_DIR="release/${VERSION}"
+          mkdir -p "$OUT_DIR"
+
+          shopt -s nullglob
+          SETUP_FILES=(src-tauri/target/release/bundle/nsis/*-setup.exe)
+          if [ ${#SETUP_FILES[@]} -eq 0 ]; then
+            echo "ERROR: NSIS setup executable not found under src-tauri/target/release/bundle/nsis/"
+            ls -la src-tauri/target/release/bundle/nsis/ || true
+            exit 1
+          fi
+          PORTABLE_BIN="src-tauri/target/release/snowscreen.exe"
+          if [ ! -f "$PORTABLE_BIN" ]; then
+            echo "ERROR: Portable binary not found at $PORTABLE_BIN"
+            ls -la src-tauri/target/release/ || true
+            exit 1
+          fi
+
+          cp "${SETUP_FILES[0]}" "${OUT_DIR}/SnowScreen-Setup-${VERSION}.exe"
+          cp "$PORTABLE_BIN" "${OUT_DIR}/SnowScreen-Portable-${VERSION}.exe"
+          ls -lh "$OUT_DIR"
 
       - name: Upload Windows .exe artifacts
         uses: actions/upload-artifact@v4
@@ -54,19 +97,20 @@ jobs:
             gh release upload "$TAG" "${FILES[@]}" --clobber
           else
             NOTES="$(printf '%s\n' \
-              "## SnowScreen ${TAG} — Windows Sürümü" \
+              "## SnowScreen ${TAG} — Rust + Tauri v2 Windows Sürümü" \
               "" \
               'Kurulum dosyası (`SnowScreen-Setup`) ve kurulumsuz taşınabilir sürüm (`SnowScreen-Portable`) aşağıda yer alır.' \
               "" \
-              '### Öne Çıkan Düzeltmeler (v2.0.0)' \
-              '- **Tıklama engelleme düzeltildi:** Uygulama artık **Geçiş Modu**nda başlar; diğer sekmelere ve uygulamalara doğrudan tıklanabilir.' \
-              '- **Hassas UI algılama:** `{ forward: true }` kaynaklı Windows imleç titremesi ve pencere kilitlenmeleri kaldırıldı; imleç-dikdörtgen çarpışma kontrolüne geçildi.' \
-              '- **Otomatik odak bırakma:** `Alt+Tab`, `Win` tuşu veya başka uygulamaya geçişte Çizim Modu otomatik kapanır; `Esc` ile tek tuşla Geçiş Moduna dönülür.' \
-              '- **Çoklu monitör & kısayol güvenliği:** Sistem tepsisinden monitör seçimi eklendi; global `Ctrl+Shift+C` yerine `Ctrl+Shift+Backspace` kullanıldı.' \
-              '- **Tuval, renk, GIF & proje iyileştirmeleri:** Satır içi HSL/Hex renk seçici (OS penceresi odağı çalmaz), çizgi/ok `Shift` açı hizalama, duraklatıldığında duran GIF oynatıcı, PNG yeniden kodlama ve güvenli `.snow` doğrulaması.'
+              '### Yenilikler & İyileştirmeler (v2.0.1)' \
+              '- **Rust + Tauri v2 geçişi & düşük RAM:** Electron yerine native Windows WebView2 + Rust çekirdeği kullanılarak bellek kullanımı ve dosya boyutu dramatik ölçüde düşürüldü.' \
+              '- **Bellek optimizasyonları:** GIF önbelleği 10 ile sınırlandı ve tahliye edilen kareler sıfırlandı; `@imgly/background-removal` artık tembel yükleniyor (`isnet_quint8` + 1280px küçültme); Kar/Spot/Lazer katmanları kapalıyken sıfır bellek tutar.' \
+              '- **Çift tıklayarak taşıma (Geçiş Modu):** Win32 tabanlı çift tıklama algılama ile Geçiş Modunda herhangi bir GIF veya görsele çift tıklayarak serbest taşıyıp boyutlandırabilir, tekrar çift tıklayarak veya `Esc` ile kilitleyebilirsiniz.' \
+              '- **Çözünürlük uyumlu Sahne Presetleri:** Ekran çözünürlüğünü algılayıp köşelere yerleşen **🎄 Yılbaşı Gecesi** (çam ağaçları, ışık çelengi, 2027 rozeti), Kış, Cyber HUD, Sakura ve Sunum presetleri.' \
+              '- **7 Kalem Türü & Sunum Araçları:** Normal, Fosforlu, Neon Parlama, Kaligrafi, Kesikli Çizgi, Gökkuşağı, Lazer (solan mürekkep), Çizgi Yumuşatma, Metin (`T`), Adım Rozetleri (`N`), Spot Işığı (`S`) ve Beyaz/Kara Tahta (`B`).' \
+              '- **Canlı Saat & Açılış Animasyonu:** Araç çubuğunda her zaman görünür kompakt saat (`HH:MM`) ve kristal kar tanesi açılış animasyonu.'
             )"
             gh release create "$TAG" "${FILES[@]}" \
-              --title "SnowScreen ${TAG} (Windows .exe)" \
+              --title "SnowScreen ${TAG} (Tauri v2 Windows .exe)" \
               --notes "$NOTES" \
               --latest
           fi

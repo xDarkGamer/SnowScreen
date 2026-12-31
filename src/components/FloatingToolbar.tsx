@@ -8,11 +8,14 @@ import {
   Download,
   Eraser,
   EyeOff,
+  Feather,
   FolderOpen,
   GripHorizontal,
+  Hash,
   Highlighter,
   ImageDown,
   ImagePlus,
+  LayoutTemplate,
   Minus,
   MousePointer2,
   MousePointerClick,
@@ -20,19 +23,39 @@ import {
   Pen,
   PenTool,
   Power,
+  Presentation,
+  Rainbow,
   Redo2,
   Save,
   Snowflake,
+  Sparkles,
   Square,
+  Sun,
   Trash2,
+  Type,
   Undo2,
+  Wand2,
+  Zap,
 } from 'lucide-react';
-import { PRESET_COLORS, type ThemeId, type ToolType } from '../types/canvas';
+import {
+  BRUSH_TYPES,
+  PRESET_COLORS,
+  type BoardMode,
+  type BrushType,
+  type PresetId,
+  type ThemeId,
+  type ToolType,
+} from '../types/canvas';
+import { PRESET_CATALOG } from '../utils/presets';
 
 interface FloatingToolbarProps {
   tool: ToolType;
   color: string;
   strokeWidth: number;
+  stabilizerEnabled: boolean;
+  boardMode: BoardMode;
+  spotlightEnabled: boolean;
+  activePresetId: PresetId | null;
   theme: ThemeId;
   snowfallEnabled: boolean;
   isClickThrough: boolean;
@@ -41,6 +64,11 @@ interface FloatingToolbarProps {
   onSelectTool: (tool: ToolType) => void;
   onChangeColor: (color: string) => void;
   onChangeStrokeWidth: (size: number) => void;
+  onToggleStabilizer: () => void;
+  onCycleBoardMode: () => void;
+  onToggleSpotlight: () => void;
+  onApplyPreset: (presetId: PresetId) => void;
+  onClearPreset: () => void;
   onChangeTheme: (theme: ThemeId) => void;
   onToggleSnowfall: () => void;
   onToggleClickThrough: () => void;
@@ -56,7 +84,7 @@ interface FloatingToolbarProps {
   onQuit: () => void;
 }
 
-type OpenPopover = 'style' | 'export' | 'theme' | null;
+type OpenPopover = 'brushes' | 'style' | 'presets' | 'export' | 'theme' | null;
 
 export interface HslColor {
   h: number;
@@ -143,11 +171,20 @@ export function hslToHex(hInput: number, sInput: number, lInput: number): string
   return `#${toByte(r)}${toByte(g)}${toByte(b)}`.toLowerCase();
 }
 
-const DRAW_TOOLS: Array<{ id: ToolType; label: string; shortcut: string; icon: typeof Pen }> = [
-  { id: 'select', label: 'Seç / Taşı', shortcut: 'V', icon: MousePointer2 },
-  { id: 'pen', label: 'Kalem', shortcut: 'P', icon: Pen },
-  { id: 'highlighter', label: 'Fosforlu Kalem', shortcut: 'H', icon: Highlighter },
-  { id: 'eraser', label: 'Silgi', shortcut: 'E', icon: Eraser },
+const BRUSH_OPTIONS: Array<{
+  id: BrushType;
+  label: string;
+  desc: string;
+  shortcut: string;
+  icon: typeof Pen;
+}> = [
+  { id: 'pen', label: 'Normal Kalem', desc: 'Pürüzsüz günlük çizim', shortcut: 'P', icon: Pen },
+  { id: 'highlighter', label: 'Fosforlu', desc: 'Yarı saydam vurgu', shortcut: 'H', icon: Highlighter },
+  { id: 'neon', label: 'Neon Parlama', desc: 'Işıklı çift katman', shortcut: '', icon: Zap },
+  { id: 'calligraphy', label: 'Kaligrafi', desc: 'Hıza göre incelip kalınlaşan', shortcut: '', icon: Feather },
+  { id: 'dashed', label: 'Kesikli Çizgi', desc: 'Şema & yön belirleme', shortcut: '', icon: Minus },
+  { id: 'rainbow', label: 'Gökkuşağı', desc: 'Akıcı renk geçişli fırça', shortcut: '', icon: Rainbow },
+  { id: 'laser', label: 'Lazer (Solan)', desc: '2 sn sonra kaybolan vurgu', shortcut: 'F', icon: Wand2 },
 ];
 
 const SHAPE_TOOLS: Array<{ id: ToolType; label: string; shortcut: string; icon: typeof Square }> = [
@@ -178,10 +215,58 @@ const THEME_OPTIONS: Array<{ id: ThemeId; name: string; desc: string; swatch: st
   },
 ];
 
+function formatClock(date: Date): { hhmm: string; full: string } {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return {
+    hhmm: `${pad(date.getHours())}:${pad(date.getMinutes())}`,
+    full: date.toLocaleString('tr-TR', {
+      weekday: 'long',
+      year: 'numeric',
+      month: 'long',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }),
+  };
+}
+
+function CompactClock() {
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    let intervalId: number | null = null;
+    const msUntilNextMinute = (60 - new Date().getSeconds()) * 1000 + 80;
+    const timeoutId = window.setTimeout(() => {
+      setNow(new Date());
+      intervalId = window.setInterval(() => setNow(new Date()), 60_000);
+    }, msUntilNextMinute);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, []);
+
+  const { hhmm, full } = formatClock(now);
+  return (
+    <div
+      className="flex w-full items-center justify-center rounded-lg py-0.5 font-mono text-[10px] font-bold tracking-tight"
+      style={{
+        background: 'var(--snow-surface-subtle)',
+        color: 'var(--snow-text)',
+      }}
+      title={full}
+      aria-label={`Saat ${hhmm}`}
+    >
+      {hhmm}
+    </div>
+  );
+}
+
 function getInitialToolbarPosition() {
   return {
-    x: 16,
-    y: Math.max(12, Math.min(64, Math.round((window.innerHeight - 520) / 2))),
+    x: 14,
+    y: Math.max(12, Math.min(58, Math.round((window.innerHeight - 560) / 2))),
   };
 }
 
@@ -189,6 +274,10 @@ export function FloatingToolbar({
   tool,
   color,
   strokeWidth,
+  stabilizerEnabled,
+  boardMode,
+  spotlightEnabled,
+  activePresetId,
   theme,
   snowfallEnabled,
   isClickThrough,
@@ -197,6 +286,11 @@ export function FloatingToolbar({
   onSelectTool,
   onChangeColor,
   onChangeStrokeWidth,
+  onToggleStabilizer,
+  onCycleBoardMode,
+  onToggleSpotlight,
+  onApplyPreset,
+  onClearPreset,
   onChangeTheme,
   onToggleSnowfall,
   onToggleClickThrough,
@@ -214,14 +308,24 @@ export function FloatingToolbar({
   const [position, setPosition] = useState(getInitialToolbarPosition);
   const [collapsed, setCollapsed] = useState(false);
   const [openPopover, setOpenPopover] = useState<OpenPopover>(null);
+  const [lastBrush, setLastBrush] = useState<BrushType>('pen');
   const [hsl, setHsl] = useState<HslColor>(() => hexToHsl(color));
   const [hexDraft, setHexDraft] = useState<string>(color.toLowerCase());
+  const [viewportDims, setViewportDims] = useState(() => ({
+    w: window.innerWidth,
+    h: window.innerHeight,
+  }));
 
   const draggingRef = useRef(false);
   const dragOffsetRef = useRef({ x: 0, y: 0 });
   const toolbarRef = useRef<HTMLDivElement | null>(null);
 
-  // Keep HSL & Hex draft synced when color changes externally (e.g. preset swatch)
+  useEffect(() => {
+    if (BRUSH_TYPES.has(tool as BrushType)) {
+      setLastBrush(tool as BrushType);
+    }
+  }, [tool]);
+
   useEffect(() => {
     const normalized = normalizeHex(color) ?? '#0ea5e9';
     setHexDraft(normalized);
@@ -229,30 +333,31 @@ export function FloatingToolbar({
   }, [color]);
 
   const clampPosition = () => {
-    const width = toolbarRef.current?.offsetWidth ?? 56;
-    const height = toolbarRef.current?.offsetHeight ?? (collapsed ? 100 : 510);
+    const width = toolbarRef.current?.offsetWidth ?? 54;
+    const height = toolbarRef.current?.offsetHeight ?? (collapsed ? 120 : 545);
     setPosition((prev) => ({
       x: Math.max(8, Math.min(Math.max(8, window.innerWidth - width - 8), prev.x)),
       y: Math.max(8, Math.min(Math.max(8, window.innerHeight - height - 8), prev.y)),
     }));
   };
 
-  // Keep toolbar inside viewport on window resize and collapse/expand
   useEffect(() => {
+    const onResize = () => {
+      setViewportDims({ w: window.innerWidth, h: window.innerHeight });
+      clampPosition();
+    };
     clampPosition();
-    window.addEventListener('resize', clampPosition);
-    return () => window.removeEventListener('resize', clampPosition);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapsed]);
 
-  // Close popovers automatically when entering Click-Through mode
   useEffect(() => {
     if (isClickThrough) {
       setOpenPopover(null);
     }
   }, [isClickThrough]);
 
-  // Close popovers on outside click or Escape
   useEffect(() => {
     if (!openPopover) return;
 
@@ -277,12 +382,11 @@ export function FloatingToolbar({
     };
   }, [openPopover]);
 
-  // Dragging logic for the floating toolbar
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
       if (!draggingRef.current) return;
-      const width = toolbarRef.current?.offsetWidth ?? 56;
-      const height = toolbarRef.current?.offsetHeight ?? 480;
+      const width = toolbarRef.current?.offsetWidth ?? 54;
+      const height = toolbarRef.current?.offsetHeight ?? 520;
       const nextX = Math.max(
         8,
         Math.min(Math.max(8, window.innerWidth - width - 8), e.clientX - dragOffsetRef.current.x),
@@ -336,25 +440,24 @@ export function FloatingToolbar({
 
   const handleHexInputBlur = () => {
     const normalized = normalizeHex(hexDraft);
-    if (normalized) {
-      setHexDraft(normalized);
-    } else {
-      setHexDraft(normalizeHex(color) ?? '#0ea5e9');
-    }
+    setHexDraft(normalized ?? normalizeHex(color) ?? '#0ea5e9');
   };
 
-  // Seamless zero-gap hover bridge using padding instead of margin inside data-snow-ui="true"
   const isRightSide = position.x > window.innerWidth / 2;
   const popoverSideClass = isRightSide ? 'right-full pr-2.5' : 'left-full pl-2.5';
-
-  const toolbarHeight = toolbarRef.current?.offsetHeight ?? (collapsed ? 100 : 510);
-  const styleVerticalClass = position.y > window.innerHeight * 0.52 ? 'bottom-0' : 'top-0';
-  const bottomMenuVerticalClass =
+  const toolbarHeight = toolbarRef.current?.offsetHeight ?? (collapsed ? 120 : 545);
+  const upperVerticalClass = position.y > window.innerHeight * 0.52 ? 'bottom-0' : 'top-0';
+  const lowerVerticalClass =
     position.y + toolbarHeight > window.innerHeight * 0.55 ? 'bottom-0' : 'top-0';
 
   const togglePopover = (target: OpenPopover) => {
     setOpenPopover((prev) => (prev === target ? null : target));
   };
+
+  const isBrushActive = BRUSH_TYPES.has(tool as BrushType);
+  const currentBrushMeta =
+    BRUSH_OPTIONS.find((b) => b.id === (isBrushActive ? tool : lastBrush)) ?? BRUSH_OPTIONS[0];
+  const ActiveBrushIcon = currentBrushMeta.icon;
 
   return (
     <div
@@ -365,7 +468,7 @@ export function FloatingToolbar({
       onMouseDown={(e) => e.stopPropagation()}
     >
       <div className="snow-panel flex w-[54px] flex-col items-center gap-0.5 rounded-2xl p-1">
-        {/* Top drag handle */}
+        {/* Drag Handle */}
         <div
           onMouseDown={startDrag}
           className="flex w-full cursor-grab flex-col items-center rounded-xl py-0.5 active:cursor-grabbing"
@@ -374,6 +477,9 @@ export function FloatingToolbar({
           <GripHorizontal className="h-3.5 w-3.5 opacity-60" />
         </div>
 
+        {/* Compact Live Clock (always visible even when collapsed) */}
+        <CompactClock />
+
         {/* Collapse / Expand toggle */}
         <button
           type="button"
@@ -381,13 +487,13 @@ export function FloatingToolbar({
             setCollapsed((c) => !c);
             setOpenPopover(null);
           }}
-          className="snow-btn flex h-6 w-full items-center justify-center rounded-lg"
+          className="snow-btn flex h-5 w-full items-center justify-center rounded-lg"
           title={collapsed ? 'Araç Çubuğunu Genişlet' : 'Araç Çubuğunu Küçült'}
         >
           {collapsed ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
         </button>
 
-        {/* Click-through Mode Toggle (always accessible even when collapsed!) */}
+        {/* Click-through Mode Toggle */}
         <button
           type="button"
           onClick={onToggleClickThrough}
@@ -407,9 +513,7 @@ export function FloatingToolbar({
           )}
           <span
             className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full"
-            style={{
-              background: isClickThrough ? '#f59e0b' : '#34d399',
-            }}
+            style={{ background: isClickThrough ? '#f59e0b' : '#34d399' }}
           />
         </button>
 
@@ -417,27 +521,115 @@ export function FloatingToolbar({
           <>
             <div className="snow-divider my-0.5 h-px w-8" />
 
-            {/* Drawing tools */}
-            {DRAW_TOOLS.map(({ id, label, shortcut, icon: Icon }) => (
+            {/* Select */}
+            <button
+              type="button"
+              onClick={() => {
+                onSelectTool('select');
+                if (isClickThrough) onToggleClickThrough();
+              }}
+              className={`flex h-6 w-10 items-center justify-center rounded-lg ${
+                tool === 'select' && !isClickThrough ? 'snow-btn-active' : 'snow-btn'
+              }`}
+              title="Seç / Taşı (V)"
+            >
+              <MousePointer2 className="h-3.5 w-3.5" />
+            </button>
+
+            {/* Brushes Popover Trigger (7 brush styles + Stabilizer) */}
+            <div className="relative">
               <button
-                key={id}
                 type="button"
                 onClick={() => {
-                  onSelectTool(id);
-                  if (isClickThrough) onToggleClickThrough();
+                  if (!isBrushActive) {
+                    onSelectTool(lastBrush);
+                    if (isClickThrough) onToggleClickThrough();
+                  }
+                  togglePopover('brushes');
                 }}
                 className={`flex h-7 w-10 items-center justify-center rounded-xl ${
-                  tool === id && !isClickThrough ? 'snow-btn-active' : 'snow-btn'
+                  isBrushActive && !isClickThrough
+                    ? 'snow-btn-active'
+                    : openPopover === 'brushes'
+                      ? 'snow-btn-active'
+                      : 'snow-btn'
                 }`}
-                title={`${label} (${shortcut})`}
+                title={`Kalem Türleri — ${currentBrushMeta.label}`}
               >
-                <Icon className="h-3.5 w-3.5" />
+                <ActiveBrushIcon className="h-3.5 w-3.5" />
               </button>
-            ))}
+
+              {openPopover === 'brushes' && (
+                <div
+                  data-snow-ui="true"
+                  className={`absolute ${upperVerticalClass} ${popoverSideClass} z-50`}
+                >
+                  <div className="snow-panel-elevated flex w-60 flex-col gap-1 rounded-2xl p-2 text-xs">
+                    <p className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider opacity-70">
+                      Kalem Türleri (7)
+                    </p>
+                    {BRUSH_OPTIONS.map(({ id, label, desc, shortcut, icon: Icon }) => (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => {
+                          onSelectTool(id);
+                          setLastBrush(id);
+                          if (isClickThrough) onToggleClickThrough();
+                          setOpenPopover(null);
+                        }}
+                        className={`flex items-center gap-2 rounded-xl px-2 py-1.5 text-left transition ${
+                          tool === id ? 'snow-btn-active' : 'snow-btn'
+                        }`}
+                      >
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold">{label}</div>
+                          <div className="truncate text-[10px] opacity-75">{desc}</div>
+                        </div>
+                        {shortcut && (
+                          <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-mono text-[9px] font-bold">
+                            {shortcut}
+                          </kbd>
+                        )}
+                      </button>
+                    ))}
+                    <div className="snow-divider my-0.5 h-px w-full" />
+                    <button
+                      type="button"
+                      onClick={onToggleStabilizer}
+                      className={`flex items-center justify-between rounded-xl px-2 py-1.5 text-left text-[11px] font-medium ${
+                        stabilizerEnabled ? 'snow-btn-active' : 'snow-btn'
+                      }`}
+                    >
+                      <span>Çizgi Yumuşatma</span>
+                      <span className="font-mono text-[10px] font-bold">
+                        {stabilizerEnabled ? 'AÇIK' : 'KAPALI'}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Eraser */}
+            <button
+              type="button"
+              onClick={() => {
+                onSelectTool('eraser');
+                if (isClickThrough) onToggleClickThrough();
+              }}
+              className={`flex h-6 w-10 items-center justify-center rounded-lg ${
+                tool === 'eraser' && !isClickThrough ? 'snow-btn-active' : 'snow-btn'
+              }`}
+              title="Silgi (E)"
+            >
+              <Eraser className="h-3.5 w-3.5" />
+            </button>
 
             <div className="snow-divider my-0.5 h-px w-8" />
 
-            {/* Shape tools */}
+            {/* Shape tools 2x2 */}
             <div className="grid grid-cols-2 gap-0.5">
               {SHAPE_TOOLS.map(({ id, label, shortcut, icon: Icon }) => (
                 <button
@@ -447,24 +639,84 @@ export function FloatingToolbar({
                     onSelectTool(id);
                     if (isClickThrough) onToggleClickThrough();
                   }}
-                  className={`flex h-6 w-[21px] items-center justify-center rounded-lg ${
+                  className={`flex h-[22px] w-[21px] items-center justify-center rounded-lg ${
                     tool === id && !isClickThrough ? 'snow-btn-active' : 'snow-btn'
                   }`}
                   title={`${label} (${shortcut}) — Shift ile düzgün`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon className="h-3 w-3" />
                 </button>
               ))}
             </div>
 
+            {/* Text & Step Stamp */}
+            <div className="grid grid-cols-2 gap-0.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTool('text');
+                  if (isClickThrough) onToggleClickThrough();
+                }}
+                className={`flex h-[22px] w-[21px] items-center justify-center rounded-lg ${
+                  tool === 'text' && !isClickThrough ? 'snow-btn-active' : 'snow-btn'
+                }`}
+                title="Metin Ekle (T)"
+              >
+                <Type className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTool('step');
+                  if (isClickThrough) onToggleClickThrough();
+                }}
+                className={`flex h-[22px] w-[21px] items-center justify-center rounded-lg ${
+                  tool === 'step' && !isClickThrough ? 'snow-btn-active' : 'snow-btn'
+                }`}
+                title="Numaralı Adım Rozeti (N)"
+              >
+                <Hash className="h-3 w-3" />
+              </button>
+            </div>
+
+            {/* Presenter Tools: Spotlight & Board Mode */}
+            <div className="grid grid-cols-2 gap-0.5">
+              <button
+                type="button"
+                onClick={onToggleSpotlight}
+                className={`flex h-[22px] w-[21px] items-center justify-center rounded-lg ${
+                  spotlightEnabled ? 'snow-btn-active' : 'snow-btn'
+                }`}
+                title="Spot Işığı (S) — Tekerlekle boyut"
+              >
+                <Sun className="h-3 w-3" />
+              </button>
+              <button
+                type="button"
+                onClick={onCycleBoardMode}
+                className={`flex h-[22px] w-[21px] items-center justify-center rounded-lg ${
+                  boardMode !== 'transparent' ? 'snow-btn-active' : 'snow-btn'
+                }`}
+                title={`Tahta Modu (B): ${
+                  boardMode === 'transparent'
+                    ? 'Şeffaf'
+                    : boardMode === 'whiteboard'
+                      ? 'Beyaz Tahta'
+                      : 'Kara Tahta'
+                }`}
+              >
+                <Presentation className="h-3 w-3" />
+              </button>
+            </div>
+
             <div className="snow-divider my-0.5 h-px w-8" />
 
-            {/* Color & Brush Size Popover Trigger */}
+            {/* Color & Brush Size Popover */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => togglePopover('style')}
-                className={`flex h-8 w-10 flex-col items-center justify-center gap-0.5 rounded-xl ${
+                className={`flex h-7 w-10 flex-col items-center justify-center gap-0.5 rounded-xl ${
                   openPopover === 'style' ? 'snow-btn-active' : 'snow-btn'
                 }`}
                 title={`Renk ve Kalınlık (${strokeWidth}px)`}
@@ -473,7 +725,7 @@ export function FloatingToolbar({
                   className="h-3.5 w-3.5 rounded-full border border-white/80 shadow-sm"
                   style={{ background: color }}
                 />
-                <span className="text-[9px] font-semibold leading-none opacity-80">
+                <span className="text-[8px] font-semibold leading-none opacity-80">
                   {strokeWidth}px
                 </span>
               </button>
@@ -481,7 +733,7 @@ export function FloatingToolbar({
               {openPopover === 'style' && (
                 <div
                   data-snow-ui="true"
-                  className={`absolute ${styleVerticalClass} ${popoverSideClass} z-50`}
+                  className={`absolute ${upperVerticalClass} ${popoverSideClass} z-50`}
                 >
                   <div className="snow-panel-elevated w-60 rounded-2xl p-3 text-xs">
                     <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider opacity-75">
@@ -512,7 +764,6 @@ export function FloatingToolbar({
 
                     <div className="snow-divider my-2.5 h-px w-full" />
 
-                    {/* Inline HSL + Hex custom color picker (never opens an OS popup that blurs overlay) */}
                     <div className="mb-2 flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold uppercase tracking-wider opacity-75">
                         Özel Renk
@@ -626,7 +877,7 @@ export function FloatingToolbar({
             <button
               type="button"
               onClick={onPickMediaFiles}
-              className="snow-btn flex h-7 w-10 items-center justify-center rounded-xl"
+              className="snow-btn flex h-6 w-10 items-center justify-center rounded-lg"
               title="Görsel (PNG/JPG/WEBP) veya GIF Ekle (veya sürükle-bırak / Ctrl+V)"
             >
               <ImagePlus className="h-3.5 w-3.5" />
@@ -640,7 +891,7 @@ export function FloatingToolbar({
                 type="button"
                 disabled={!canUndo}
                 onClick={onUndo}
-                className="snow-btn flex h-6 w-[21px] items-center justify-center rounded-lg"
+                className="snow-btn flex h-[22px] w-[21px] items-center justify-center rounded-lg"
                 title="Geri Al (Ctrl+Z)"
               >
                 <Undo2 className="h-3 w-3" />
@@ -649,7 +900,7 @@ export function FloatingToolbar({
                 type="button"
                 disabled={!canRedo}
                 onClick={onRedo}
-                className="snow-btn flex h-6 w-[21px] items-center justify-center rounded-lg"
+                className="snow-btn flex h-[22px] w-[21px] items-center justify-center rounded-lg"
                 title="İleri Al (Ctrl+Y)"
               >
                 <Redo2 className="h-3 w-3" />
@@ -659,7 +910,7 @@ export function FloatingToolbar({
             <button
               type="button"
               onClick={onClearCanvas}
-              className="snow-btn snow-btn-danger flex h-7 w-10 items-center justify-center rounded-xl"
+              className="snow-btn snow-btn-danger flex h-6 w-10 items-center justify-center rounded-lg"
               title="Tümünü Temizle (Ctrl+Shift+Backspace / odak içi Ctrl+Shift+C)"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -667,12 +918,85 @@ export function FloatingToolbar({
 
             <div className="snow-divider my-0.5 h-px w-8" />
 
+            {/* Resolution-Aware Scene Presets Popover */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => togglePopover('presets')}
+                className={`flex h-6 w-10 items-center justify-center rounded-lg ${
+                  openPopover === 'presets' || activePresetId ? 'snow-btn-active' : 'snow-btn'
+                }`}
+                title="Sahne Presetleri (Yılbaşı, Kış, Cyber, Sakura, Sunum)"
+              >
+                <LayoutTemplate className="h-3.5 w-3.5" />
+              </button>
+
+              {openPopover === 'presets' && (
+                <div
+                  data-snow-ui="true"
+                  className={`absolute ${lowerVerticalClass} ${popoverSideClass} z-50`}
+                >
+                  <div className="snow-panel-elevated flex w-64 flex-col gap-1.5 rounded-2xl p-2.5 text-xs">
+                    <div className="flex items-center justify-between px-1">
+                      <span className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider opacity-75">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Sahne Presetleri
+                      </span>
+                      <span className="rounded-md bg-black/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold opacity-80">
+                        {viewportDims.w}×{viewportDims.h}
+                      </span>
+                    </div>
+
+                    {PRESET_CATALOG.map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          onApplyPreset(preset.id);
+                          setOpenPopover(null);
+                        }}
+                        className={`flex items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition ${
+                          activePresetId === preset.id ? 'snow-btn-active' : 'snow-btn'
+                        }`}
+                      >
+                        <span
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-sm shadow-sm"
+                          style={{ background: preset.swatch }}
+                        >
+                          {preset.emoji}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate font-semibold">{preset.name}</div>
+                          <div className="truncate text-[10px] opacity-75">{preset.desc}</div>
+                        </div>
+                      </button>
+                    ))}
+
+                    <div className="snow-divider my-0.5 h-px w-full" />
+
+                    <button
+                      type="button"
+                      disabled={!activePresetId}
+                      onClick={() => {
+                        onClearPreset();
+                        setOpenPopover(null);
+                      }}
+                      className="snow-btn snow-btn-danger flex items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 font-semibold"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Preseti Kaldır</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+
             {/* Save / Export Popover */}
             <div className="relative">
               <button
                 type="button"
                 onClick={() => togglePopover('export')}
-                className={`flex h-7 w-10 items-center justify-center rounded-xl ${
+                className={`flex h-6 w-10 items-center justify-center rounded-lg ${
                   openPopover === 'export' ? 'snow-btn-active' : 'snow-btn'
                 }`}
                 title="Kaydet ve Dışa Aktar"
@@ -683,7 +1007,7 @@ export function FloatingToolbar({
               {openPopover === 'export' && (
                 <div
                   data-snow-ui="true"
-                  className={`absolute ${bottomMenuVerticalClass} ${popoverSideClass} z-50`}
+                  className={`absolute ${lowerVerticalClass} ${popoverSideClass} z-50`}
                 >
                   <div className="snow-panel-elevated flex w-60 flex-col gap-1 rounded-2xl p-2 text-xs">
                     <p className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wider opacity-70">
@@ -760,7 +1084,7 @@ export function FloatingToolbar({
               <button
                 type="button"
                 onClick={() => togglePopover('theme')}
-                className={`flex h-7 w-10 items-center justify-center rounded-xl ${
+                className={`flex h-6 w-10 items-center justify-center rounded-lg ${
                   openPopover === 'theme' ? 'snow-btn-active' : 'snow-btn'
                 }`}
                 title="Tema Seç (Frost / Midnight / Neon Cyber)"
@@ -771,7 +1095,7 @@ export function FloatingToolbar({
               {openPopover === 'theme' && (
                 <div
                   data-snow-ui="true"
-                  className={`absolute ${bottomMenuVerticalClass} ${popoverSideClass} z-50`}
+                  className={`absolute ${lowerVerticalClass} ${popoverSideClass} z-50`}
                 >
                   <div className="snow-panel-elevated flex w-56 flex-col gap-1.5 rounded-2xl p-2 text-xs">
                     <p className="px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wider opacity-70">
@@ -804,11 +1128,11 @@ export function FloatingToolbar({
               )}
             </div>
 
-            {/* Snowfall Easter Egg Button */}
+            {/* Snowfall Toggle */}
             <button
               type="button"
               onClick={onToggleSnowfall}
-              className={`flex h-7 w-10 items-center justify-center rounded-xl ${
+              className={`flex h-6 w-10 items-center justify-center rounded-lg ${
                 snowfallEnabled ? 'snow-btn-active' : 'snow-btn'
               }`}
               title={snowfallEnabled ? 'Kar Yağışını Kapat' : 'Kar Yağışı Efekti'}
@@ -826,7 +1150,7 @@ export function FloatingToolbar({
               <button
                 type="button"
                 onClick={onToggleVisibility}
-                className="snow-btn flex h-6 w-[21px] items-center justify-center rounded-lg"
+                className="snow-btn flex h-[22px] w-[21px] items-center justify-center rounded-lg"
                 title="Overlay Gizle (Ctrl+Shift+H)"
               >
                 <EyeOff className="h-3 w-3" />
@@ -834,7 +1158,7 @@ export function FloatingToolbar({
               <button
                 type="button"
                 onClick={onQuit}
-                className="snow-btn snow-btn-danger flex h-6 w-[21px] items-center justify-center rounded-lg"
+                className="snow-btn snow-btn-danger flex h-[22px] w-[21px] items-center justify-center rounded-lg"
                 title="SnowScreen'den Çık"
               >
                 <Power className="h-3 w-3" />

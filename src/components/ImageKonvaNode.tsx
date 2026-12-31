@@ -7,6 +7,7 @@ interface ImageKonvaNodeProps {
   item: ImageMediaItem;
   interactive: boolean;
   onSelect: () => void;
+  onDblClick?: () => void;
   onChange: (patch: Partial<ImageMediaItem>) => void;
   onTransformOrDrag?: () => void;
   registerNode: (id: string, node: Konva.Node | null) => void;
@@ -16,6 +17,7 @@ export function ImageKonvaNode({
   item,
   interactive,
   onSelect,
+  onDblClick,
   onChange,
   onTransformOrDrag,
   registerNode,
@@ -53,6 +55,8 @@ export function ImageKonvaNode({
       onTouchStart={onSelect}
       onClick={onSelect}
       onTap={onSelect}
+      onDblClick={onDblClick}
+      onDblTap={onDblClick}
       onDragMove={onTransformOrDrag}
       onTransform={onTransformOrDrag}
       onDragEnd={(e) => {

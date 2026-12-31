@@ -203,15 +203,25 @@ function buildIcoFromPngs(entries) {
 }
 
 const buildDir = resolve(process.cwd(), 'build');
+const tauriIconsDir = resolve(process.cwd(), 'src-tauri/icons');
 mkdirSync(buildDir, { recursive: true });
+mkdirSync(tauriIconsDir, { recursive: true });
 
 const sizes = [16, 32, 48, 64, 128, 256];
 const rendered = sizes.map((size) => ({ size, png: renderSnowflakePng(size) }));
 
+const png32 = rendered.find((e) => e.size === 32).png;
+const png128 = rendered.find((e) => e.size === 128).png;
 const png256 = rendered.find((e) => e.size === 256).png;
 const icoBuffer = buildIcoFromPngs(rendered);
 
 writeFileSync(resolve(buildDir, 'icon.png'), png256);
 writeFileSync(resolve(buildDir, 'icon.ico'), icoBuffer);
 
-console.log('[SnowScreen] Generated build/icon.png (256x256) and build/icon.ico (multi-size)');
+writeFileSync(resolve(tauriIconsDir, '32x32.png'), png32);
+writeFileSync(resolve(tauriIconsDir, '128x128.png'), png128);
+writeFileSync(resolve(tauriIconsDir, '128x128@2x.png'), png256);
+writeFileSync(resolve(tauriIconsDir, 'icon.png'), png256);
+writeFileSync(resolve(tauriIconsDir, 'icon.ico'), icoBuffer);
+
+console.log('[SnowScreen] Generated build/ and src-tauri/icons/ PNG & ICO assets');

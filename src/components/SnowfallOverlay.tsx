@@ -36,22 +36,17 @@ function createSnowflakeSprite(): HTMLCanvasElement {
 
 /**
  * Lightweight, non-blocking snowfall canvas easter egg.
- * Uses a pre-rendered glow sprite and delta-time normalization so high-refresh
- * displays animate smoothly at low CPU/GPU overhead.
+ * Unmounts completely when disabled so zero full-screen canvas memory is held at idle.
  */
 export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    if (!enabled) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-
-    if (!enabled) {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      return;
-    }
 
     const resize = () => {
       canvas.width = window.innerWidth;
@@ -61,7 +56,7 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     window.addEventListener('resize', resize);
 
     const sprite = createSnowflakeSprite();
-    const flakeCount = 58;
+    const flakeCount = 54;
     const flakes: Snowflake[] = Array.from({ length: flakeCount }, () => ({
       x: Math.random() * canvas.width,
       y: Math.random() * canvas.height,
@@ -109,9 +104,14 @@ export function SnowfallOverlay({ enabled }: SnowfallOverlayProps) {
     return () => {
       cancelAnimationFrame(rafId);
       window.removeEventListener('resize', resize);
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      canvas.width = 0;
+      canvas.height = 0;
+      sprite.width = 0;
+      sprite.height = 0;
     };
   }, [enabled]);
+
+  if (!enabled) return null;
 
   return (
     <canvas

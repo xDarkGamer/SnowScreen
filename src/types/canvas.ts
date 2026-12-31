@@ -1,19 +1,37 @@
-export type ToolType =
-  | 'select'
+export type BrushType =
   | 'pen'
   | 'highlighter'
+  | 'neon'
+  | 'calligraphy'
+  | 'dashed'
+  | 'rainbow'
+  | 'laser';
+
+export type PersistentBrushType = Exclude<BrushType, 'laser'>;
+
+export type ToolType =
+  | 'select'
+  | BrushType
   | 'eraser'
   | 'arrow'
   | 'rect'
   | 'circle'
-  | 'line';
+  | 'line'
+  | 'text'
+  | 'step';
+
+export type BoardMode = 'transparent' | 'whiteboard' | 'blackboard';
 
 export type ThemeId = 'frost' | 'midnight' | 'neon';
 
+export type PresetId = 'newyear' | 'winter' | 'cyber' | 'sakura' | 'presentation';
+
 export interface StrokeItem {
   id: string;
-  tool: 'pen' | 'highlighter' | 'eraser';
+  tool: PersistentBrushType | 'eraser';
   points: number[];
+  /** Variable stroke widths per point pair (used by calligraphy brush) */
+  widths?: number[];
   color: string;
   strokeWidth: number;
   opacity: number;
@@ -35,6 +53,32 @@ export interface ShapeItem {
   color: string;
   strokeWidth: number;
   opacity: number;
+  presetId?: string;
+}
+
+export interface TextItem {
+  id: string;
+  text: string;
+  x: number;
+  y: number;
+  fontSize: number;
+  color: string;
+  rotation: number;
+  scaleX: number;
+  scaleY: number;
+  opacity: number;
+  presetId?: string;
+}
+
+export interface StepStampItem {
+  id: string;
+  number: number;
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  opacity: number;
+  presetId?: string;
 }
 
 export interface ImageMediaItem {
@@ -51,6 +95,7 @@ export interface ImageMediaItem {
   scaleY: number;
   opacity: number;
   bgRemoved?: boolean;
+  presetId?: string;
 }
 
 export interface GifMediaItem {
@@ -68,6 +113,7 @@ export interface GifMediaItem {
   opacity: number;
   speed: number;
   isPlaying: boolean;
+  presetId?: string;
 }
 
 export type MediaItem = ImageMediaItem | GifMediaItem;
@@ -76,6 +122,8 @@ export interface CanvasDocument {
   strokes: StrokeItem[];
   shapes: ShapeItem[];
   mediaItems: MediaItem[];
+  texts: TextItem[];
+  steps: StepStampItem[];
 }
 
 export interface SnowProjectFile {
@@ -88,6 +136,8 @@ export interface SnowProjectFile {
 export type SelectionTarget =
   | { kind: 'media'; id: string }
   | { kind: 'shape'; id: string }
+  | { kind: 'text'; id: string }
+  | { kind: 'step'; id: string }
   | null;
 
 export interface ToastMessage {
@@ -109,8 +159,20 @@ export const PRESET_COLORS = [
   '#0f172a', // Obsidian
 ] as const;
 
+export const BRUSH_TYPES = new Set<BrushType>([
+  'pen',
+  'highlighter',
+  'neon',
+  'calligraphy',
+  'dashed',
+  'rainbow',
+  'laser',
+]);
+
 export const EMPTY_DOCUMENT: CanvasDocument = {
   strokes: [],
   shapes: [],
   mediaItems: [],
+  texts: [],
+  steps: [],
 };

@@ -1,11 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   EMPTY_DOCUMENT,
+  type BoardMode,
   type CanvasDocument,
+  type ImageMediaItem,
   type MediaItem,
+  type PresetId,
   type SelectionTarget,
   type ShapeItem,
+  type StepStampItem,
   type StrokeItem,
+  type TextItem,
   type ThemeId,
   type ToastMessage,
   type ToolType,
@@ -13,7 +18,7 @@ import {
 import { createId } from '../utils/id';
 
 const THEME_STORAGE_KEY = 'snowscreen:theme';
-const MAX_HISTORY = 50;
+const MAX_HISTORY = 30;
 
 function readInitialTheme(): ThemeId {
   try {
@@ -47,9 +52,13 @@ export function useSnowStore() {
   const [tool, setToolState] = useState<ToolType>('pen');
   const [color, setColor] = useState<string>('#0ea5e9');
   const [strokeWidth, setStrokeWidth] = useState<number>(5);
+  const [stabilizerEnabled, setStabilizerEnabled] = useState<boolean>(true);
+  const [boardMode, setBoardMode] = useState<BoardMode>('transparent');
+  const [spotlightEnabled, setSpotlightEnabled] = useState<boolean>(false);
+  const [activePresetId, setActivePresetId] = useState<PresetId | null>(null);
   const [theme, setThemeState] = useState<ThemeId>(readInitialTheme);
   const [snowfallEnabled, setSnowfallEnabled] = useState<boolean>(false);
-  // Start in Click-Through mode to match the Electron main process default
+  // Start in Click-Through mode to match the Tauri Rust backend default
   const [isClickThrough, setIsClickThrough] = useState<boolean>(true);
   const [isOverlayVisible, setIsOverlayVisible] = useState<boolean>(true);
   const [selection, setSelection] = useState<SelectionTarget>(null);
@@ -76,7 +85,6 @@ export function useSnowStore() {
     };
   }, []);
 
-  // Sync theme attribute on documentElement + persist in localStorage
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     try {
@@ -144,9 +152,6 @@ export function useSnowStore() {
     });
   }, []);
 
-  /**
-   * Captures a single undo checkpoint before continuous silent scrubbing (e.g. range sliders).
-   */
   const beginHistorySnapshot = useCallback(() => {
     setHistory((prev) => ({
       past: [...prev.past, prev.present].slice(-MAX_HISTORY),
@@ -155,9 +160,6 @@ export function useSnowStore() {
     }));
   }, []);
 
-  /**
-   * Mutates the current document without adding a new undo snapshot.
-   */
   const updateDocumentSilent = useCallback((updater: (doc: CanvasDocument) => CanvasDocument) => {
     setHistory((prev) => {
       const nextPresent = updater(prev.present);
@@ -230,6 +232,57 @@ export function useSnowStore() {
     [commitDocument, updateDocumentSilent],
   );
 
+  const addText = useCallback(
+    (item: TextItem) => {
+      commitDocument((doc) => ({
+        ...doc,
+        texts: [...doc.texts, item],
+      }));
+      setSelection({ kind: 'text', id: item.id });
+    },
+    [commitDocument],
+  );
+
+  const updateText = useCallback(
+    (id: string, patch: Partial<TextItem>, recordHistory = true) => {
+      const fn = recordHistory ? commitDocument : updateDocumentSilent;
+      fn((doc) => {
+        const target = doc.texts.find((t) => t.id === id);
+        if (!target || !hasPatchDiff(target, patch)) return doc;
+        return {
+          ...doc,
+          texts: doc.texts.map((t) => (t.id === id ? { ...t, ...patch } : t)),
+        };
+      });
+    },
+    [commitDocument, updateDocumentSilent],
+  );
+
+  const addStepStamp = useCallback(
+    (item: StepStampItem) => {
+      commitDocument((doc) => ({
+        ...doc,
+        steps: [...doc.steps, item],
+      }));
+    },
+    [commitDocument],
+  );
+
+  const updateStepStamp = useCallback(
+    (id: string, patch: Partial<StepStampItem>, recordHistory = true) => {
+      const fn = recordHistory ? commitDocument : updateDocumentSilent;
+      fn((doc) => {
+        const target = doc.steps.find((s) => s.id === id);
+        if (!target || !hasPatchDiff(target, patch)) return doc;
+        return {
+          ...doc,
+          steps: doc.steps.map((s) => (s.id === id ? { ...s, ...patch } : s)),
+        };
+      });
+    },
+    [commitDocument, updateDocumentSilent],
+  );
+
   const addMediaItem = useCallback(
     (item: MediaItem) => {
       commitDocument((doc) => ({
@@ -284,6 +337,49 @@ export function useSnowStore() {
     [commitDocument],
   );
 
+  const applyPresetItems = useCallback(
+    (
+      presetId: PresetId,
+      payload: { mediaItems: ImageMediaItem[]; texts: TextItem[] },
+    ) => {
+      commitDocument((doc) => ({
+        ...doc,
+        mediaItems: [
+          ...doc.mediaItems.filter((m) => !m.presetId),
+          ...payload.mediaItems,
+        ],
+        texts: [...doc.texts.filter((t) => !t.presetId), ...payload.texts],
+        shapes: doc.shapes.filter((s) => !s.presetId),
+        steps: doc.steps.filter((s) => !s.presetId),
+      }));
+      setActivePresetId(presetId);
+      setSelection(null);
+    },
+    [commitDocument],
+  );
+
+  const clearPresetItems = useCallback(() => {
+    const doc = presentRef.current;
+    const hasPreset =
+      doc.mediaItems.some((m) => Boolean(m.presetId)) ||
+      doc.texts.some((t) => Boolean(t.presetId)) ||
+      doc.shapes.some((s) => Boolean(s.presetId)) ||
+      doc.steps.some((s) => Boolean(s.presetId));
+    if (!hasPreset) {
+      setActivePresetId(null);
+      return;
+    }
+    commitDocument((cur) => ({
+      ...cur,
+      mediaItems: cur.mediaItems.filter((m) => !m.presetId),
+      texts: cur.texts.filter((t) => !t.presetId),
+      shapes: cur.shapes.filter((s) => !s.presetId),
+      steps: cur.steps.filter((s) => !s.presetId),
+    }));
+    setActivePresetId(null);
+    setSelection(null);
+  }, [commitDocument]);
+
   const deleteSelection = useCallback(() => {
     if (!selection) return;
     if (selection.kind === 'media') {
@@ -294,7 +390,7 @@ export function useSnowStore() {
           mediaItems: doc.mediaItems.filter((m) => m.id !== selection.id),
         };
       });
-    } else {
+    } else if (selection.kind === 'shape') {
       commitDocument((doc) => {
         if (!doc.shapes.some((s) => s.id === selection.id)) return doc;
         return {
@@ -302,22 +398,40 @@ export function useSnowStore() {
           shapes: doc.shapes.filter((s) => s.id !== selection.id),
         };
       });
+    } else if (selection.kind === 'text') {
+      commitDocument((doc) => {
+        if (!doc.texts.some((t) => t.id === selection.id)) return doc;
+        return {
+          ...doc,
+          texts: doc.texts.filter((t) => t.id !== selection.id),
+        };
+      });
+    } else {
+      commitDocument((doc) => {
+        if (!doc.steps.some((s) => s.id === selection.id)) return doc;
+        return {
+          ...doc,
+          steps: doc.steps.filter((s) => s.id !== selection.id),
+        };
+      });
     }
     setSelection(null);
   }, [commitDocument, selection]);
 
   const clearCanvas = useCallback(() => {
-    const { strokes, shapes, mediaItems } = presentRef.current;
-    if (strokes.length === 0 && shapes.length === 0 && mediaItems.length === 0) {
+    const { strokes, shapes, mediaItems, texts, steps } = presentRef.current;
+    if (
+      strokes.length === 0 &&
+      shapes.length === 0 &&
+      mediaItems.length === 0 &&
+      texts.length === 0 &&
+      steps.length === 0
+    ) {
       pushToast('Tuval zaten boş.', 'info');
       return;
     }
-    commitDocument((doc) => {
-      if (doc.strokes.length === 0 && doc.shapes.length === 0 && doc.mediaItems.length === 0) {
-        return doc;
-      }
-      return EMPTY_DOCUMENT;
-    });
+    commitDocument(() => EMPTY_DOCUMENT);
+    setActivePresetId(null);
     setSelection(null);
     pushToast('Tuval temizlendi. Geri almak için Ctrl+Z kullanın.', 'warning', true);
   }, [commitDocument, pushToast]);
@@ -326,6 +440,7 @@ export function useSnowStore() {
     (doc: CanvasDocument) => {
       commitDocument(() => doc);
       setSelection(null);
+      setActivePresetId(null);
       pushToast('Proje başarıyla yüklendi!', 'success');
     },
     [commitDocument, pushToast],
@@ -338,6 +453,13 @@ export function useSnowStore() {
     setColor,
     strokeWidth,
     setStrokeWidth,
+    stabilizerEnabled,
+    setStabilizerEnabled,
+    boardMode,
+    setBoardMode,
+    spotlightEnabled,
+    setSpotlightEnabled,
+    activePresetId,
     theme,
     setTheme,
     snowfallEnabled,
@@ -360,9 +482,15 @@ export function useSnowStore() {
     addStroke,
     addShape,
     updateShape,
+    addText,
+    updateText,
+    addStepStamp,
+    updateStepStamp,
     addMediaItem,
     updateMediaItem,
     reorderMediaItem,
+    applyPresetItems,
+    clearPresetItems,
     deleteSelection,
     clearCanvas,
     loadDocument,

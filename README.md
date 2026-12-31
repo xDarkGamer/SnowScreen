@@ -9,20 +9,21 @@
 [![Latest Release](https://img.shields.io/github/v/release/xDarkGamer/SnowScreen?color=0ea5e9&label=S%C3%BCr%C3%BCm&style=flat)](https://github.com/xDarkGamer/SnowScreen/releases/latest)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Cross--Platform-0284c7?logo=windows&logoColor=white)](https://github.com/xDarkGamer/SnowScreen/releases/latest)
 [![License: MIT](https://img.shields.io/badge/Lisans-MIT-22c55e.svg)](LICENSE)
-[![Electron](https://img.shields.io/badge/Electron-33-47848F?logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![Tauri](https://img.shields.io/badge/Tauri-2-24C8DB?logo=tauri&logoColor=0f172a)](https://v2.tauri.app/)
+[![Rust](https://img.shields.io/badge/Rust-Stable-dea584?logo=rust&logoColor=0f172a)](https://www.rust-lang.org/)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=0f172a)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 
 <p>
-  <strong>Tamamen ücretsiz ve %100 yerel (offline) çalışan masaüstü ekran üstü çizim, tek tıkla arka plan silme ve GIF hız kontrol aracı.</strong>
+  <strong>Rust + Tauri v2 çekirdeğiyle ultra hafif, tamamen ücretsiz ve %100 yerel çalışan masaüstü ekran üstü çizim, tek tıkla arka plan silme, GIF hız kontrolü ve sahne preset aracı.</strong>
 </p>
 
 <p>
-  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.0.exe">
+  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.1.exe">
     <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Windows_Kurulum_(.exe)-SnowScreen--Setup-0284c7?style=for-the-badge" alt="Windows Kurulum İndir" />
   </a>
   &nbsp;
-  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.0.exe">
+  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.1.exe">
     <img src="https://img.shields.io/badge/%E2%9A%A1_Ta%C5%9F%C4%B1nabilir_(.exe)-SnowScreen--Portable-7c3aed?style=for-the-badge" alt="Taşınabilir Sürüm İndir" />
   </a>
 </p>
@@ -31,7 +32,7 @@
   <a href="#-windows-kurulumu-exe">Kurulum</a> ·
   <a href="#-%C3%B6ne-%C3%A7%C4%B1kan-%C3%B6zellikler">Özellikler</a> ·
   <a href="#-klavye-k%C4%B1sayollar%C4%B1">Kısayollar</a> ·
-  <a href="#-temalar">Temalar</a> ·
+  <a href="#-temalar--sahne-presetleri">Presetler</a> ·
   <a href="#-geli%C5%9Ftirici-kurulumu">Geliştirme</a>
 </p>
 
@@ -43,12 +44,13 @@
 
 | Modül | Özellikler |
 | :--- | :--- |
-| **🪟 Şeffaf Overlay & Click-Through** | Çerçevesiz, şeffaf ve her zaman üstte (`alwaysOnTop`) çalışma. **Varsayılan olarak Geçiş Modu**nda başlar; diğer sekmelere ve uygulamalara doğrudan tıklayabilirsiniz. **Alt+Tab** veya başka uygulamaya geçişte Çizim Modu otomatik kapanır. İmleç konum tabanlı hassas UI algılama ile yalnızca araç çubuğu ve paneller tıklamaları yakalar; sistem tepsisinden çoklu **Monitör** geçişi desteklenir. |
-| **✏️ Çizim & Vektör Şekiller** | Kalem, yarı saydam Fosforlu Kalem, `destination-out` Silgi, Ok, Dikdörtgen, Daire ve Çizgi araçları (`Shift` ile düzgün kare/daire ve 45° açı hizalama). Hazır renk paleti + satır içi HSL/Hex özel renk seçici, fırça kalınlığı kaydırıcısı ve `Ctrl+Z` / `Ctrl+Y` geçmişi. |
-| **🪄 Offline Arka Plan Silme (PNG)** | Yerel dosya seçici, sürükle-bırak veya `Ctrl+V` ile JPG/PNG/WEBP ekleyin. **`@imgly/background-removal`** (yerel WASM/ONNX, API anahtarı yok) ile tek tıkla arka planı silip şeffaf PNG olarak kullanın veya doğrudan bilgisayara indirin. |
-| **🎞️ GIF Oynatıcı & Hız Kontrolü** | **`gifuct-js`** ile kare bazlı ayrıştırılan `.gif` dosyalarını `requestAnimationFrame` üzerinde oynatın; **`0.25x` – `4.0x`** arasında anlık hızlandırıp yavaşlatın, duraklatın (duraklatıldığında sıfır döngü yükü), döndürün, boyutlandırın ve katman sırasını yönetin. |
-| **💾 Kaydetme & `.snow` Projesi** | Yalnızca tuvali **Şeffaf PNG** olarak kaydedin, `desktopCapturer` ile **Masaüstü + SnowScreen Tam Ekran Görüntüsü** alın ya da tüm çizimleri, görselleri, GIF hızlarını ve katmanları **`.snow`** dosyası olarak kaydedip geri yükleyin. |
-| **🎨 3 Tema + Kar Yağışı Efekti** | `localStorage` üzerinde kalıcı **Frost**, **Midnight** ve **Neon Cyber** temaları, 720p uyumlu küçültülebilir sürüklenebilir araç çubuğu, sistem tepsisi menüsü ve delta-zamanlı düşük yükte kar yağışı efekti. |
+| **🦀 Rust + Tauri v2 & Ultra Hafif RAM** | Electron yerine native **Rust + WebView2** mimarisi. Tembel yüklenen `isnet_quint8` AI motoru, 10 kare/öğe sınırlı GIF önbelleği, kapalıyken bellekten tamamen düşen Kar/Spot/Lazer katmanları ve `1.5x` piksel oranı sınırı. |
+| **🪟 Geçiş Modu & Çift Tıklayarak Taşıma** | **Geçiş Modu**nda başlar; diğer sekmelere ve uygulamalara doğrudan tıklayabilirsiniz. **Alt+Tab** veya başka pencereye geçişte Çizim Modu otomatik kapanır. **Win32 çift tıklama** algılama ile Geçiş Modundayken bile GIF/görsellere çift tıklayarak taşıyıp boyutlandırabilirsiniz! |
+| **✏️ 7 Kalem Türü & Sunum Araçları** | Normal, Fosforlu, Neon Parlama, Kaligrafi (hıza duyarlı), Kesikli Çizgi, Gökkuşağı ve **Lazer (2 sn sonra solan mürekkep)** fırçaları + **Çizgi Yumuşatma (Stabilizer)**, `Shift` düz çizgi/açı hizalama, **Metin (`T`)**, **Numaralı Adım Rozetleri (`N`)**, **Spot Işığı (`S`)** ve **Beyaz/Kara Tahta (`B`)**. |
+| **🎄 Çözünürlük Uyumlu Sahne Presetleri** | Ekran boyutunu algılayıp köşelere orantılı yerleşen 5 hazır sahne: **Yılbaşı Gecesi** (çam ağaçları, ışık çelengi, 2027 rozeti), **Kış Harikalar Diyarı**, **Cyber Streamer HUD**, **Sakura Baharı** ve **Sunum & Ders Stüdyosu**. |
+| **🪄 Offline Arka Plan Silme (PNG)** | Yerel dosya seçici, sürükle-bırak veya `Ctrl+V` ile JPG/PNG/WEBP ekleyin. **`@imgly/background-removal`** (`isnet_quint8`, WASM/ONNX, API anahtarı yok) ile tek tıkla arka planı silip şeffaf PNG olarak indirin. |
+| **🎞️ GIF Oynatıcı & Hız Kontrolü** | **`gifuct-js`** ile ayrıştırılan `.gif` dosyalarını `0.25x` – `4.0x` arasında hızlandırıp yavaşlatın, duraklatın (sıfır döngü yükü), döndürün, boyutlandırın ve katman sırasını yönetin. |
+| **🕒 Canlı Saat & Açılış Animasyonu** | Araç çubuğunda küçültüldüğünde bile görünür kompakt **`HH:MM`** saat, açılışta kristal kar tanesi animasyonu ve sistem tepsisinden çoklu **Monitör** geçişi. |
 
 ---
 
@@ -58,11 +60,11 @@ Hazır Windows sürümlerini **[Releases](https://github.com/xDarkGamer/SnowScre
 
 | Paket | Dosya | Açıklama |
 | :--- | :--- | :--- |
-| **Kurulum Sihirbazı** | [`SnowScreen-Setup-2.0.0.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.0.exe) | Standart kurulum sihirbazı; Masaüstü ve Başlat Menüsü kısayolları oluşturur. |
-| **Taşınabilir (Portable)** | [`SnowScreen-Portable-2.0.0.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.0.exe) | Kurulum gerektirmez; tek dosyaya çift tıklayarak doğrudan çalıştırabilirsiniz. |
+| **Kurulum Sihirbazı** | [`SnowScreen-Setup-2.0.1.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.1.exe) | Standart NSIS kurulum sihirbazı; Masaüstü ve Başlat Menüsü kısayolları oluşturur. |
+| **Taşınabilir (Portable)** | [`SnowScreen-Portable-2.0.1.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.1.exe) | Kurulum gerektirmez; tek dosyaya çift tıklayarak doğrudan çalıştırabilirsiniz. |
 
 > [!NOTE]
-> Açık kaynak ve ücretsiz dağıtım nedeniyle `.exe` dosyası dijital kod imzası (EV sertifikası) içermez. İlk açılışta Windows SmartScreen uyarısı görürseniz **Ek bilgi → Yine de çalıştır** adımıyla devam edebilirsiniz. Tüm kaynak kodu bu repoda açıktır ve `.exe` dosyaları doğrudan [GitHub Actions](.github/workflows/build-windows.yml) üzerinden derlenir.
+> Açık kaynak ve ücretsiz dağıtım nedeniyle `.exe` dosyası dijital kod imzası (EV sertifikası) içermez. İlk açılışta Windows SmartScreen uyarısı görürseniz **Ek bilgi → Yine de çalıştır** adımıyla devam edebilirsiniz. `.exe` dosyaları doğrudan [GitHub Actions](.github/workflows/build-windows.yml) üzerinden derlenir.
 
 ---
 
@@ -74,63 +76,36 @@ Hazır Windows sürümlerini **[Releases](https://github.com/xDarkGamer/SnowScre
 | :--- | :--- |
 | `Ctrl + Shift + D` | **Çizim Modu** ↔ **Geçiş Modu (Click-Through)** arasında geçiş |
 | `Ctrl + Shift + H` | Tüm SnowScreen overlay'ini (çizimler + araç çubuğu) gizle / göster |
-| `Ctrl + Shift + Backspace` | Tuvali temizle *(geri alınabilir — `Ctrl + Z`; sistemin `Ctrl+Shift+C` kopyalama/DevTools kısayolunu ezmez)* |
+| `Ctrl + Shift + Backspace` | Tuvali temizle *(geri alınabilir — `Ctrl + Z`; `Ctrl+Shift+C` kısayolunu ezmez)* |
 
 ### Tuval Kısayolları *(Çizim Modu aktifken)*
 
 | Kısayol | İşlev |
 | :--- | :--- |
-| `V` / `P` / `H` / `E` | Seç (`V`), Kalem (`P`), Fosforlu (`H`), Silgi (`E`) |
+| `V` / `P` / `H` / `F` / `E` | Seç (`V`), Kalem (`P`), Fosforlu (`H`), Lazer (`F`), Silgi (`E`) |
 | `A` / `R` / `O` / `L` | Ok (`A`), Dikdörtgen (`R`), Daire (`O`), Çizgi (`L`) — `Shift` ile düzgün açı/orantı |
+| `T` / `N` / `S` / `B` | Metin (`T`), Adım Rozeti (`N`), Spot Işığı (`S`), Tahta Modu (`B`) |
+| `[` / `]` veya `Ctrl + Tekerlek` | Fırça kalınlığını azalt / artır |
+| `Çift Tık` *(Geçiş Modunda)* | Herhangi bir GIF veya görselin taşıma/boyutlandırma kilidini aç / kapat |
 | `Ctrl + V` | Panodaki görseli veya GIF'i doğrudan tuvale yapıştır |
 | `Ctrl + S` / `Ctrl + O` | `.snow` projesi kaydet / aç |
 | `Ctrl + Shift + C` | Tuvali temizle *(yalnızca SnowScreen odaktayken)* |
 | `Ctrl + Z` / `Ctrl + Y` | Geri Al / İleri Al |
-| `Delete` / `Backspace` | Seçili görseli, GIF'i veya şekli sil |
-| `Esc` | Açık paneli kapat, seçimi kaldır veya **Geçiş Modu**na dön |
+| `Delete` / `Backspace` | Seçili öğeyi sil |
+| `Esc` | Açık paneli kapat, serbest taşımayı/spot ışığını kapat, seçimi kaldır veya **Geçiş Modu**na dön |
 
 ---
 
-## 🎨 Temalar
+## 🎨 Temalar & Sahne Presetleri
 
-Araç çubuğundaki palet ikonundan anında tema değiştirebilirsiniz (seçim `localStorage` içinde saklanır):
-
-| Tema | Görünüm |
-| :--- | :--- |
-| **Frost** *(Varsayılan)* | Buzlu cam (`backdrop-filter: blur`), kar beyazı yüzeyler ve buz mavisi vurgular |
-| **Midnight** | Minimalist koyu arduvaz zemin ve yumuşak mavi vurgular |
-| **Neon Cyber** | Koyu zemin üzerinde canlı mor & camgöbeği neon kenarlıklar ve parlama |
+- **Temalar:** `Frost`, `Midnight`, `Neon Cyber` (`localStorage` üzerinde kalıcı).
+- **Sahne Presetleri:** Araç çubuğundaki şablon butonundan ekran çözünürlüğünüzü (`W×H`) otomatik algılayan **Yılbaşı Gecesi 🎄**, **Kış Harikalar Diyarı ❄️**, **Cyber Streamer HUD ⚡**, **Sakura Baharı 🌸** veya **Sunum & Ders Stüdyosu 🎓** sahnelerini tek tıkla kurup kaldırabilirsiniz.
 
 ---
 
-## 🛠️ Teknoloji Yığını & Proje Mimarisi
+## 🛠️ Geliştirici Kurulumu
 
-- **Masaüstü & Arayüz:** Electron 33, Vite 6, React 18, TypeScript 5, Tailwind CSS, `lucide-react`
-- **Tuval Motoru:** `konva` & `react-konva`
-- **Yerel Yapay Zeka (Arka Plan Silme):** `@imgly/background-removal` (WASM / ONNX)
-- **GIF Ayrıştırma & Oynatma:** `gifuct-js`
-
-```text
-SnowScreen/
-├── electron/                  # Electron ana süreç (contextIsolation: true, sandbox: true)
-│   ├── main.ts                # Şeffaf overlay, click-through, kısayollar, tray, snowscreen:// protokolü
-│   ├── preload.ts             # Güvenli contextBridge (window.snowAPI)
-│   └── trayIcon.ts            # Programatik PNG kar tanesi sistem tepsisi ikonu
-├── src/
-│   ├── components/            # SnowCanvas, GifKonvaImage, FloatingToolbar, MediaContextMenu, SnowfallOverlay
-│   ├── store/                 # useSnowStore (undo/redo geçmişi, katmanlar, temalar, bildirimler)
-│   ├── utils/                 # gifDecoder, bgRemoval, exportUtils (.png / tam ekran / .snow)
-│   ├── styles/                # Frost, Midnight, Neon Cyber CSS değişken temaları
-│   └── types/                 # Canvas, proje ve Electron IPC TypeScript tanımları
-├── scripts/                   # esbuild Electron derleyicisi ve Windows ikon üreticisi
-└── .github/workflows/         # Windows .exe otomatik derleme ve Release iş akışı
-```
-
----
-
-## 💻 Geliştirici Kurulumu
-
-Gereksinimler: **Node.js 20+**
+Gereksinimler: **Node.js 22+**, **Rust (stable)**
 
 ```bash
 # 1. Repoyu klonla
@@ -140,17 +115,17 @@ cd SnowScreen
 # 2. Bağımlılıkları kur
 npm install
 
-# 3. Geliştirme modunda çalıştır (Vite + Electron)
+# 3. Geliştirme modunda çalıştır (Vite + Tauri v2)
 npm run dev
 ```
 
-### Derleme ve `.exe` Paketleme Komutları
+### Derleme ve Test Komutları
 
 ```bash
-npm run typecheck    # Renderer + Electron TypeScript kontrolü
-npm run build        # Üretim derlemesi (dist/ + dist-electron/)
-npm run start        # Derlenmiş Electron uygulamasını çalıştır
-npm run package:win  # Windows Kurulum (.exe) ve Taşınabilir (.exe) üret
+npm run typecheck                              # TypeScript kontrolü
+npm run build                                  # Üretim frontend derlemesi (dist/)
+cargo test --manifest-path src-tauri/Cargo.toml  # Rust hit-test ve çift-tıklama birim testleri
+npm run package:win                            # Windows NSIS Kurulum + Portable (.exe) üret
 ```
 
 ---

@@ -5,6 +5,8 @@ export interface BgRemovalProgress {
   percent: number;
 }
 
+const MAX_INFERENCE_DIM = 1280;
+
 function dataUrlToBlob(dataUrl: string): Blob {
   const commaIdx = dataUrl.indexOf(',');
   if (commaIdx === -1) {
@@ -40,18 +42,54 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+async function downscaleBlobIfNeeded(blob: Blob): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(blob);
+    const { width, height } = bitmap;
+    if (width <= MAX_INFERENCE_DIM && height <= MAX_INFERENCE_DIM) {
+      bitmap.close();
+      return blob;
+    }
+
+    const ratio = Math.min(MAX_INFERENCE_DIM / width, MAX_INFERENCE_DIM / height);
+    const nextW = Math.max(1, Math.round(width * ratio));
+    const nextH = Math.max(1, Math.round(height * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = nextW;
+    canvas.height = nextH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      bitmap.close();
+      return blob;
+    }
+    ctx.drawImage(bitmap, 0, 0, nextW, nextH);
+    bitmap.close();
+
+    const resized = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((out) => resolve(out), 'image/png'),
+    );
+    canvas.width = 0;
+    canvas.height = 0;
+    return resized ?? blob;
+  } catch {
+    return blob;
+  }
+}
+
 /**
- * Removes image background 100% locally via @imgly/background-removal (WASM/ONNX)
- * and returns a transparent PNG data URL.
+ * Removes image background locally via @imgly/background-removal (WASM/ONNX)
+ * using the lighter quantized isnet_quint8 model and input downscaling
+ * to minimize RAM footprint.
  */
 export async function removeImageBackgroundLocal(
   sourceDataUrl: string,
   onProgress?: (progress: BgRemovalProgress) => void,
 ): Promise<string> {
-  const inputBlob = dataUrlToBlob(sourceDataUrl);
+  const rawBlob = dataUrlToBlob(sourceDataUrl);
+  const inputBlob = await downscaleBlobIfNeeded(rawBlob);
 
   const config: Config = {
-    model: 'isnet_fp16',
+    model: 'isnet_quint8',
     fetchArgs: { cache: 'force-cache' },
     output: {
       format: 'image/png',

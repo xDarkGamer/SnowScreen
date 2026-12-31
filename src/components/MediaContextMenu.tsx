@@ -6,12 +6,21 @@ import {
   Download,
   Gauge,
   Loader2,
+  Lock,
+  Minus,
   Pause,
   Play,
+  Plus,
   Sparkles,
   Trash2,
 } from 'lucide-react';
-import type { MediaItem, SelectionTarget, ShapeItem } from '../types/canvas';
+import type {
+  MediaItem,
+  SelectionTarget,
+  ShapeItem,
+  StepStampItem,
+  TextItem,
+} from '../types/canvas';
 import { savePngDataUrl } from '../utils/exportUtils';
 import type { SelectionBounds } from './SnowCanvas';
 
@@ -26,12 +35,18 @@ interface MediaContextMenuProps {
   bounds: SelectionBounds | null;
   mediaItems: MediaItem[];
   shapes: ShapeItem[];
+  texts: TextItem[];
+  steps: StepStampItem[];
   isClickThrough: boolean;
+  isUnlockedInPassThrough: boolean;
   bgRemovalState: ActiveBgRemovalState | null;
   onRemoveBackground: (itemId: string) => void;
+  onLockUnlockedMedia: () => void;
   onBeginHistorySnapshot: () => void;
   onUpdateMediaItem: (id: string, patch: Partial<MediaItem>, recordHistory?: boolean) => void;
   onUpdateShape: (id: string, patch: Partial<ShapeItem>, recordHistory?: boolean) => void;
+  onUpdateText: (id: string, patch: Partial<TextItem>, recordHistory?: boolean) => void;
+  onUpdateStepStamp: (id: string, patch: Partial<StepStampItem>, recordHistory?: boolean) => void;
   onReorderMedia: (id: string, dir: 'front' | 'forward' | 'backward' | 'back') => void;
   onDelete: () => void;
   onToast: (text: string, tone?: 'info' | 'success' | 'warning' | 'error') => void;
@@ -44,17 +59,25 @@ export function MediaContextMenu({
   bounds,
   mediaItems,
   shapes,
+  texts,
+  steps,
   isClickThrough,
+  isUnlockedInPassThrough,
   bgRemovalState,
   onRemoveBackground,
+  onLockUnlockedMedia,
   onBeginHistorySnapshot,
   onUpdateMediaItem,
   onUpdateShape,
+  onUpdateText,
+  onUpdateStepStamp,
   onReorderMedia,
   onDelete,
   onToast,
 }: MediaContextMenuProps) {
-  if (!selection || !bounds || isClickThrough) return null;
+  if (!selection || !bounds || (isClickThrough && !isUnlockedInPassThrough)) {
+    return null;
+  }
 
   const selectedMedia =
     selection.kind === 'media'
@@ -66,9 +89,19 @@ export function MediaContextMenu({
       ? shapes.find((shape) => shape.id === selection.id) ?? null
       : null;
 
-  if (!selectedMedia && !selectedShape) return null;
+  const selectedText =
+    selection.kind === 'text'
+      ? texts.find((text) => text.id === selection.id) ?? null
+      : null;
 
-  const barApproxWidth = selectedShape ? 240 : 410;
+  const selectedStep =
+    selection.kind === 'step'
+      ? steps.find((step) => step.id === selection.id) ?? null
+      : null;
+
+  if (!selectedMedia && !selectedShape && !selectedText && !selectedStep) return null;
+
+  const barApproxWidth = selectedMedia ? 420 : selectedText ? 290 : 240;
   const barApproxHeight = selectedMedia?.kind === 'gif' ? 92 : selectedMedia ? 86 : 48;
   const preferTop = bounds.y - barApproxHeight - 16;
   const top =
@@ -94,7 +127,7 @@ export function MediaContextMenu({
     }
   };
 
-  const isBusy = bgRemovalState?.itemId === selectedMedia?.id;
+  const isBusy = bgRemovalState !== null && bgRemovalState.itemId === selectedMedia?.id;
   const anyBgBusy = bgRemovalState !== null;
 
   return (
@@ -105,7 +138,7 @@ export function MediaContextMenu({
         left: `${clampedLeft}px`,
         top: `${Math.max(12, top)}px`,
         transform: 'translateX(-50%)',
-        minWidth: selectedShape ? '230px' : 'min(390px, calc(100vw - 24px))',
+        minWidth: selectedMedia ? 'min(400px, calc(100vw - 24px))' : '230px',
       }}
       onMouseDown={(e) => e.stopPropagation()}
     >
@@ -113,6 +146,19 @@ export function MediaContextMenu({
       {selectedMedia?.kind === 'image' && (
         <>
           <div className="flex flex-wrap items-center gap-1.5">
+            {isUnlockedInPassThrough && (
+              <button
+                type="button"
+                onClick={onLockUnlockedMedia}
+                className="snow-btn flex items-center gap-1 rounded-xl px-2.5 py-1.5 font-semibold"
+                style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#f59e0b' }}
+                title="Görseli tekrar geçiş moduna kilitle"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Kilitle</span>
+              </button>
+            )}
+
             <button
               type="button"
               disabled={anyBgBusy}
@@ -131,7 +177,7 @@ export function MediaContextMenu({
               ) : (
                 <>
                   <Sparkles className="h-3.5 w-3.5" />
-                  <span>Arka Planı Temizle (PNG)</span>
+                  <span>Arka Planı Temizle</span>
                 </>
               )}
             </button>
@@ -145,7 +191,7 @@ export function MediaContextMenu({
               title="Görseli şeffaf PNG olarak bilgisayara kaydet"
             >
               <Download className="h-3.5 w-3.5" />
-              <span>PNG İndir</span>
+              <span>PNG</span>
             </button>
 
             <button
@@ -224,6 +270,19 @@ export function MediaContextMenu({
       {selectedMedia?.kind === 'gif' && (
         <>
           <div className="flex items-center gap-2">
+            {isUnlockedInPassThrough && (
+              <button
+                type="button"
+                onClick={onLockUnlockedMedia}
+                className="snow-btn flex items-center gap-1 rounded-xl px-2.5 py-1.5 font-semibold"
+                style={{ background: 'rgba(245, 158, 11, 0.2)', color: '#f59e0b' }}
+                title="GIF'i tekrar geçiş moduna kilitle"
+              >
+                <Lock className="h-3.5 w-3.5" />
+                <span>Kilitle</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() =>
@@ -383,6 +442,88 @@ export function MediaContextMenu({
             onClick={onDelete}
             className="snow-btn snow-btn-danger rounded-xl p-1.5"
             title="Şekli Sil (Delete)"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* TEXT CONTROLS */}
+      {selectedText && (
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateText(selectedText.id, { fontSize: Math.max(12, selectedText.fontSize - 4) }, true)
+              }
+              className="snow-btn rounded-lg p-1"
+              title="Yazı Boyutunu Küçült"
+            >
+              <Minus className="h-3.5 w-3.5" />
+            </button>
+            <span className="w-9 text-center font-mono text-[11px] font-semibold">
+              {selectedText.fontSize}px
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateText(selectedText.id, { fontSize: Math.min(144, selectedText.fontSize + 4) }, true)
+              }
+              className="snow-btn rounded-lg p-1"
+              title="Yazı Boyutunu Büyüt"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          <label className="flex flex-1 items-center gap-1.5">
+            <input
+              type="range"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={selectedText.opacity}
+              onPointerDown={onBeginHistorySnapshot}
+              onChange={(e) =>
+                onUpdateText(selectedText.id, { opacity: Number(e.target.value) }, false)
+              }
+              className="snow-slider flex-1"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="snow-btn snow-btn-danger rounded-xl p-1.5"
+            title="Metni Sil (Delete)"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* STEP STAMP CONTROLS */}
+      {selectedStep && (
+        <div className="flex items-center gap-2.5">
+          <span className="font-semibold">Adım #{selectedStep.number}</span>
+          <label className="flex flex-1 items-center gap-2">
+            <input
+              type="range"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={selectedStep.opacity}
+              onPointerDown={onBeginHistorySnapshot}
+              onChange={(e) =>
+                onUpdateStepStamp(selectedStep.id, { opacity: Number(e.target.value) }, false)
+              }
+              className="snow-slider flex-1"
+            />
+          </label>
+          <button
+            type="button"
+            onClick={onDelete}
+            className="snow-btn snow-btn-danger rounded-xl p-1.5"
+            title="Adımı Sil (Delete)"
           >
             <Trash2 className="h-3.5 w-3.5" />
           </button>
