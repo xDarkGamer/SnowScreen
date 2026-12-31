@@ -145,6 +145,49 @@ impl DoubleClickTracker {
     }
 }
 
+/// Tracks native pointer holds that began over SnowScreen UI so drags (toolbar,
+/// sliders, unlocked media) never drop when the cursor temporarily moves past a rect edge.
+#[derive(Debug, Default)]
+pub struct DragHoldTracker {
+    prev_down: bool,
+    holding: bool,
+}
+
+impl DragHoldTracker {
+    pub fn reset(&mut self) {
+        self.prev_down = false;
+        self.holding = false;
+    }
+
+    pub fn is_holding(&self) -> bool {
+        self.holding
+    }
+
+    /// Returns `(should_capture_pointer, outside_click_rising_edge, mouse_released_falling_edge)`.
+    pub fn update(
+        &mut self,
+        over_ui_rect: bool,
+        is_down: bool,
+        external_lock: bool,
+    ) -> (bool, bool, bool) {
+        let rising_edge = is_down && !self.prev_down;
+        let falling_edge = !is_down && self.prev_down;
+        self.prev_down = is_down;
+
+        if !is_down {
+            self.holding = false;
+        } else if over_ui_rect && (rising_edge || self.holding) {
+            self.holding = true;
+        } else if external_lock {
+            self.holding = true;
+        }
+
+        let capture = over_ui_rect || self.holding || external_lock;
+        let outside_click = rising_edge && !capture;
+        (capture, outside_click, falling_edge)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,5 +251,36 @@ mod tests {
         let (lx, ly) = physical_to_logical_local(2070, 150, 1920, 0, 1.5);
         assert!((lx - 100.0).abs() < 1e-6);
         assert!((ly - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn drag_hold_tracker_handles_background_and_ui_drags() {
+        let mut tracker = DragHoldTracker::default();
+
+        // 1. Background click does not capture and emits outside click once
+        assert_eq!(tracker.update(false, true, false), (false, true, false));
+        assert!(!tracker.is_holding());
+        assert_eq!(tracker.update(false, true, false), (false, false, false));
+
+        // 2. Dragging a background window across UI does NOT latch hold
+        assert_eq!(tracker.update(true, true, false), (true, false, false));
+        assert!(!tracker.is_holding());
+        assert_eq!(tracker.update(false, true, false), (false, false, false));
+        assert_eq!(tracker.update(false, false, false), (false, false, true));
+
+        // 3. UI drag latches hold when starting over UI and leaving bounds
+        assert_eq!(tracker.update(true, true, false), (true, false, false));
+        assert!(tracker.is_holding());
+        assert_eq!(tracker.update(false, true, false), (true, false, false));
+        assert!(tracker.is_holding());
+        assert_eq!(tracker.update(false, false, false), (false, false, true));
+        assert!(!tracker.is_holding());
+
+        // 4. External lock holds capture and clears on release falling edge
+        assert_eq!(tracker.update(false, true, true), (true, false, false));
+        assert!(tracker.is_holding());
+        assert_eq!(tracker.update(false, false, true), (true, false, true));
+        assert!(!tracker.is_holding());
+        assert_eq!(tracker.update(false, false, false), (false, false, false));
     }
 }

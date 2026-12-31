@@ -143,6 +143,11 @@ export const desktopBridge = {
     void invoke('ping_pointer_check').catch(() => {});
   },
 
+  setSpotlightTracking: (enabled: boolean): void => {
+    if (!isTauriRuntime()) return;
+    void invoke('set_spotlight_tracking', { enabled }).catch(() => {});
+  },
+
   quitApp: (): void => {
     if (!isTauriRuntime()) return;
     void invoke('quit_app').catch(() => {});
@@ -174,4 +179,10 @@ export const desktopBridge = {
 
   onMediaDoubleClicked: (callback: (mediaId: string) => void): (() => void) =>
     subscribe<string>('media-double-clicked', callback),
+
+  onCursorMoved: (callback: (pos: { x: number; y: number }) => void): (() => void) =>
+    subscribe<{ x: number; y: number }>('cursor-moved', callback),
+
+  onOutsideClick: (callback: () => void): (() => void) =>
+    subscribe<void>('outside-click', () => callback()),
 };

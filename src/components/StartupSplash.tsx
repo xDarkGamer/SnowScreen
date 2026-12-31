@@ -8,7 +8,7 @@ interface StartupSplashProps {
  * Lightweight, non-blocking crystalline startup intro animation (~1.75s).
  * Unmounts completely once finished so it holds zero memory at idle.
  */
-export function StartupSplash({ version = 'v2.0.1' }: StartupSplashProps) {
+export function StartupSplash({ version = 'v2.0.2' }: StartupSplashProps) {
   const [visible, setVisible] = useState(true);
   const [exiting, setExiting] = useState(false);
 

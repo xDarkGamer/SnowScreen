@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { desktopBridge } from '../utils/desktopBridge';
 
 interface SpotlightOverlayProps {
   enabled: boolean;
@@ -8,6 +9,7 @@ interface SpotlightOverlayProps {
 
 /**
  * Presentation spotlight dimming everything outside a soft circular beam around the pointer.
+ * Tracks native Win32 cursor coordinates in Geçiş Modu and DOM mousemove in Çizim Modu.
  * Unmounts completely when disabled (0 bytes RAM overhead).
  */
 export function SpotlightOverlay({
@@ -19,6 +21,8 @@ export function SpotlightOverlay({
     x: typeof window !== 'undefined' ? window.innerWidth / 2 : 640,
     y: typeof window !== 'undefined' ? window.innerHeight / 2 : 360,
   }));
+  const radiusRef = useRef(radius);
+  radiusRef.current = radius;
 
   useEffect(() => {
     if (!enabled) return;
@@ -30,16 +34,21 @@ export function SpotlightOverlay({
     const handleWheel = (e: WheelEvent) => {
       if (e.ctrlKey || e.metaKey) return;
       const delta = e.deltaY < 0 ? 18 : -18;
-      onChangeRadius(Math.max(60, Math.min(360, radius + delta)));
+      onChangeRadius(Math.max(60, Math.min(360, radiusRef.current + delta)));
     };
+
+    const unsubCursor = desktopBridge.onCursorMoved((pt) => {
+      setPos({ x: pt.x, y: pt.y });
+    });
 
     window.addEventListener('mousemove', handleMove, { passive: true });
     window.addEventListener('wheel', handleWheel, { passive: true });
     return () => {
+      unsubCursor();
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('wheel', handleWheel);
     };
-  }, [enabled, onChangeRadius, radius]);
+  }, [enabled, onChangeRadius]);
 
   if (!enabled) return null;
 

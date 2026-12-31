@@ -159,28 +159,30 @@ export function MediaContextMenu({
               </button>
             )}
 
-            <button
-              type="button"
-              disabled={anyBgBusy}
-              onClick={() => onRemoveBackground(selectedMedia.id)}
-              className="snow-btn-active flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-semibold transition disabled:opacity-75"
-              title="Yerel WASM/ONNX ile arka planı şeffaf PNG'ye dönüştür"
-            >
-              {isBusy && bgRemovalState ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  <span>
-                    {bgRemovalState.stage}
-                    {bgRemovalState.percent > 0 ? ` %${bgRemovalState.percent}` : '...'}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Sparkles className="h-3.5 w-3.5" />
-                  <span>Arka Planı Temizle</span>
-                </>
-              )}
-            </button>
+            {!selectedMedia.presetId && (
+              <button
+                type="button"
+                disabled={anyBgBusy}
+                onClick={() => onRemoveBackground(selectedMedia.id)}
+                className="snow-btn-active flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-semibold transition disabled:opacity-75"
+                title="Yerel WASM/ONNX ile arka planı şeffaf PNG'ye dönüştür"
+              >
+                {isBusy && bgRemovalState ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>
+                      {bgRemovalState.stage}
+                      {bgRemovalState.percent > 0 ? ` %${bgRemovalState.percent}` : '...'}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Arka Planı Temizle</span>
+                  </>
+                )}
+              </button>
+            )}
 
             <button
               type="button"

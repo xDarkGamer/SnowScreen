@@ -19,11 +19,11 @@
 </p>
 
 <p>
-  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.1.exe">
+  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.2.exe">
     <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F_Windows_Kurulum_(.exe)-SnowScreen--Setup-0284c7?style=for-the-badge" alt="Windows Kurulum İndir" />
   </a>
   &nbsp;
-  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.1.exe">
+  <a href="https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.2.exe">
     <img src="https://img.shields.io/badge/%E2%9A%A1_Ta%C5%9F%C4%B1nabilir_(.exe)-SnowScreen--Portable-7c3aed?style=for-the-badge" alt="Taşınabilir Sürüm İndir" />
   </a>
 </p>
@@ -60,8 +60,8 @@ Hazır Windows sürümlerini **[Releases](https://github.com/xDarkGamer/SnowScre
 
 | Paket | Dosya | Açıklama |
 | :--- | :--- | :--- |
-| **Kurulum Sihirbazı** | [`SnowScreen-Setup-2.0.1.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.1.exe) | Standart NSIS kurulum sihirbazı; Masaüstü ve Başlat Menüsü kısayolları oluşturur. |
-| **Taşınabilir (Portable)** | [`SnowScreen-Portable-2.0.1.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.1.exe) | Kurulum gerektirmez; tek dosyaya çift tıklayarak doğrudan çalıştırabilirsiniz. |
+| **Kurulum Sihirbazı** | [`SnowScreen-Setup-2.0.2.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Setup-2.0.2.exe) | Standart NSIS kurulum sihirbazı; Masaüstü ve Başlat Menüsü kısayolları oluşturur. |
+| **Taşınabilir (Portable)** | [`SnowScreen-Portable-2.0.2.exe`](https://github.com/xDarkGamer/SnowScreen/releases/latest/download/SnowScreen-Portable-2.0.2.exe) | Kurulum gerektirmez; tek dosyaya çift tıklayarak doğrudan çalıştırabilirsiniz. |
 
 > [!NOTE]
 > Açık kaynak ve ücretsiz dağıtım nedeniyle `.exe` dosyası dijital kod imzası (EV sertifikası) içermez. İlk açılışta Windows SmartScreen uyarısı görürseniz **Ek bilgi → Yine de çalıştır** adımıyla devam edebilirsiniz. `.exe` dosyaları doğrudan [GitHub Actions](.github/workflows/build-windows.yml) üzerinden derlenir.

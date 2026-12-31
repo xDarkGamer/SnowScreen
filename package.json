@@ -1,6 +1,6 @@
 {
   "name": "snowscreen",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "description": "SnowScreen — Masaüstü Ekran Üstü Çizim, Görsel ve GIF Aracı (Rust + Tauri v2)",
   "author": "SnowScreen",
   "private": true,

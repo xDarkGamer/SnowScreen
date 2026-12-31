@@ -42,8 +42,45 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   });
 }
 
+async function rasterizeSvgBlobToPng(blob: Blob): Promise<Blob> {
+  const objectUrl = URL.createObjectURL(blob);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('SVG görseli yüklenemedi.'));
+      el.src = objectUrl;
+    });
+    const rawW = img.naturalWidth || img.width || 512;
+    const rawH = img.naturalHeight || img.height || 512;
+    const ratio =
+      rawW > MAX_INFERENCE_DIM || rawH > MAX_INFERENCE_DIM
+        ? Math.min(MAX_INFERENCE_DIM / rawW, MAX_INFERENCE_DIM / rawH)
+        : 1;
+    const nextW = Math.max(1, Math.round(rawW * ratio));
+    const nextH = Math.max(1, Math.round(rawH * ratio));
+    const canvas = document.createElement('canvas');
+    canvas.width = nextW;
+    canvas.height = nextH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return blob;
+    ctx.drawImage(img, 0, 0, nextW, nextH);
+    const pngBlob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob((out) => resolve(out), 'image/png'),
+    );
+    canvas.width = 0;
+    canvas.height = 0;
+    return pngBlob ?? blob;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 async function downscaleBlobIfNeeded(blob: Blob): Promise<Blob> {
   try {
+    if (blob.type === 'image/svg+xml') {
+      return await rasterizeSvgBlobToPng(blob);
+    }
     const bitmap = await createImageBitmap(blob);
     const { width, height } = bitmap;
     if (width <= MAX_INFERENCE_DIM && height <= MAX_INFERENCE_DIM) {

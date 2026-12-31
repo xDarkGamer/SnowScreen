@@ -43,6 +43,7 @@ mod imp {
 
     const VK_LBUTTON: i32 = 0x01;
     const SRCCOPY: u32 = 0x00CC_0020;
+    const CAPTUREBLT: u32 = 0x4000_0000;
     const BI_RGB: u32 = 0;
     const DIB_RGB_COLORS: u32 = 0;
     const HWND_TOPMOST: isize = -1;
@@ -158,7 +159,19 @@ mod imp {
         }
 
         let old_obj = unsafe { SelectObject(mem_dc, bitmap) };
-        let blt_ok = unsafe { BitBlt(mem_dc, 0, 0, width, height, screen_dc, x, y, SRCCOPY) };
+        let blt_ok = unsafe {
+            BitBlt(
+                mem_dc,
+                0,
+                0,
+                width,
+                height,
+                screen_dc,
+                x,
+                y,
+                SRCCOPY | CAPTUREBLT,
+            )
+        };
 
         let mut bmi = BitmapInfo {
             bmi_header: BitmapInfoHeader {

@@ -22,6 +22,7 @@ import {
   saveSnowProject,
 } from './utils/exportUtils';
 import { decodeGifDataUrl } from './utils/gifDecoder';
+import { getRotatedRectBounds } from './utils/geometry';
 import { createId } from './utils/id';
 import { buildPresetScene, PRESET_CATALOG } from './utils/presets';
 
@@ -147,6 +148,12 @@ export function App() {
   const unlockedMediaIdRef = useRef(unlockedMediaId);
   unlockedMediaIdRef.current = unlockedMediaId;
 
+  const snowfallEnabledRef = useRef(snowfallEnabled);
+  snowfallEnabledRef.current = snowfallEnabled;
+
+  const snowfallFromPresetRef = useRef(false);
+  const reportUiRectsRef = useRef<() => void>(() => {});
+
   const bgRemovalActiveRef = useRef(false);
   bgRemovalActiveRef.current = bgRemovalState !== null;
 
@@ -168,6 +175,7 @@ export function App() {
 
   const enterClickThroughMode = useCallback(() => {
     setUnlockedMediaId(null);
+    setBoardMode('transparent');
     if (isClickThroughRef.current) return;
     if (desktopBridge.isNative()) {
       void desktopBridge.setClickThrough(true);
@@ -175,7 +183,12 @@ export function App() {
       setIsClickThrough(true);
       setSelection(null);
     }
-  }, [setIsClickThrough, setSelection]);
+  }, [setBoardMode, setIsClickThrough, setSelection]);
+
+  // Stream native Win32 cursor positions to SpotlightOverlay when active in Geçiş Modu
+  useEffect(() => {
+    desktopBridge.setSpotlightTracking(spotlightEnabled);
+  }, [spotlightEnabled]);
 
   // Clear unlocked media id if that item gets deleted or Drawing Mode opens
   useEffect(() => {
@@ -192,15 +205,24 @@ export function App() {
     }
   }, [canvasDocument.mediaItems, isClickThrough, setSelection, unlockedMediaId]);
 
-  // Report media bounding boxes to Rust backend for native double-click detection in Geçiş Modu
+  // Report rotated media bounding boxes to Rust backend for native double-click detection in Geçiş Modu
   useEffect(() => {
-    const rects = canvasDocument.mediaItems.map((m) => ({
-      id: m.id,
-      x: Math.round(m.x),
-      y: Math.round(m.y),
-      width: Math.round(m.width * Math.abs(m.scaleX || 1)),
-      height: Math.round(m.height * Math.abs(m.scaleY || 1)),
-    }));
+    const rects = canvasDocument.mediaItems.map((m) => {
+      const box = getRotatedRectBounds(
+        m.x,
+        m.y,
+        m.width * Math.abs(m.scaleX || 1),
+        m.height * Math.abs(m.scaleY || 1),
+        m.rotation,
+      );
+      return {
+        id: m.id,
+        x: Math.round(box.x),
+        y: Math.round(box.y),
+        width: Math.round(box.width),
+        height: Math.round(box.height),
+      };
+    });
     desktopBridge.setMediaRects(rects);
   }, [canvasDocument.mediaItems]);
 
@@ -212,7 +234,7 @@ export function App() {
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  // Centralized Rust UI hit-rect reporter & pointer lock
+  // Centralized Rust UI hit-rect reporter & pointer lock (mounted once to prevent mid-drag teardown)
   useEffect(() => {
     if (!desktopBridge.isNative()) return;
 
@@ -237,17 +259,24 @@ export function App() {
         }
       }
 
-      // Include padded unlocked GIF/photo bounds so user can freely drag & resize it in Geçiş Modu
+      // Include padded rotated unlocked GIF/photo bounds so user can freely drag & resize it in Geçiş Modu
       const unlockedId = unlockedMediaIdRef.current;
       if (isClickThroughRef.current && unlockedId) {
         const item = documentRef.current.mediaItems.find((m) => m.id === unlockedId);
         if (item) {
-          const pad = 28;
+          const pad = 44;
+          const box = getRotatedRectBounds(
+            item.x,
+            item.y,
+            item.width * Math.abs(item.scaleX || 1),
+            item.height * Math.abs(item.scaleY || 1),
+            item.rotation,
+          );
           rects.push({
-            x: Math.round(item.x - pad),
-            y: Math.round(item.y - pad),
-            width: Math.round(item.width * Math.abs(item.scaleX || 1) + pad * 2),
-            height: Math.round(item.height * Math.abs(item.scaleY || 1) + pad * 2),
+            x: Math.round(box.x - pad),
+            y: Math.round(box.y - pad),
+            width: Math.round(box.width + pad * 2),
+            height: Math.round(box.height + pad * 2),
           });
         }
       }
@@ -264,6 +293,7 @@ export function App() {
         rafId = requestAnimationFrame(reportUiRects);
       }
     };
+    reportUiRectsRef.current = scheduleReport;
 
     const observer = new MutationObserver(scheduleReport);
     observer.observe(document.body, {
@@ -315,6 +345,7 @@ export function App() {
     reportUiRects();
 
     return () => {
+      reportUiRectsRef.current = () => {};
       observer.disconnect();
       if (rafId !== 0) cancelAnimationFrame(rafId);
       if (pingRafId !== 0) cancelAnimationFrame(pingRafId);
@@ -327,7 +358,29 @@ export function App() {
         desktopBridge.setUiInteractionLock(false);
       }
     };
+  }, []);
+
+  useEffect(() => {
+    reportUiRectsRef.current();
   }, [canvasDocument.mediaItems, isClickThrough, unlockedMediaId]);
+
+  // Block default WebView2 browser context menu outside editable inputs
+  useEffect(() => {
+    const handleContextMenu = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener('contextmenu', handleContextMenu);
+    return () => window.removeEventListener('contextmenu', handleContextMenu);
+  }, []);
 
   // Sync initial Tauri state & subscribe to global shortcuts / tray / double-click events
   useEffect(() => {
@@ -346,6 +399,7 @@ export function App() {
       setUnlockedMediaId(null);
       if (clickThrough) {
         setSelection(null);
+        setBoardMode('transparent');
       }
       pushToastRef.current(
         clickThrough
@@ -399,11 +453,14 @@ export function App() {
       unsubSecond();
       unsubDblClick();
     };
-  }, [setIsClickThrough, setIsOverlayVisible, setSelection]);
+  }, [setBoardMode, setIsClickThrough, setIsOverlayVisible, setSelection]);
 
   const handleCycleBoardMode = useCallback(() => {
     setBoardMode((prev) => {
       const next = BOARD_CYCLE[(BOARD_CYCLE.indexOf(prev) + 1) % BOARD_CYCLE.length];
+      if (next !== 'transparent') {
+        enterDrawingMode();
+      }
       pushToast(
         next === 'transparent'
           ? 'Tahta modu: Şeffaf Overlay'
@@ -414,7 +471,7 @@ export function App() {
       );
       return next;
     });
-  }, [pushToast, setBoardMode]);
+  }, [enterDrawingMode, pushToast, setBoardMode]);
 
   const handleApplyPreset = useCallback(
     (presetId: PresetId) => {
@@ -425,7 +482,13 @@ export function App() {
         texts: scene.texts,
       });
       if (scene.enableSnowfall) {
-        setSnowfallEnabled(true);
+        if (!snowfallEnabledRef.current) {
+          snowfallFromPresetRef.current = true;
+          setSnowfallEnabled(true);
+        }
+      } else if (snowfallFromPresetRef.current) {
+        snowfallFromPresetRef.current = false;
+        setSnowfallEnabled(false);
       }
       pushToast(
         `${meta?.emoji ?? '✨'} ${meta?.name ?? 'Preset'} (${window.innerWidth}×${window.innerHeight}) uygulandı!`,
@@ -437,8 +500,12 @@ export function App() {
 
   const handleClearPreset = useCallback(() => {
     clearPresetItems();
+    if (snowfallFromPresetRef.current) {
+      snowfallFromPresetRef.current = false;
+      setSnowfallEnabled(false);
+    }
     pushToast('Sahne preseti kaldırıldı.', 'info');
-  }, [clearPresetItems, pushToast]);
+  }, [clearPresetItems, pushToast, setSnowfallEnabled]);
 
   const importMediaDataUrl = useCallback(
     async (
@@ -784,27 +851,51 @@ export function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
 
-      // Always allow Esc to lock unlocked media even in Geçiş Modu
+      const target = e.target as HTMLElement | null;
+      const inEditable = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.isContentEditable),
+      );
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
+      // Prevent accidental WebView2 reload/print/find/zoom wiping drawings or skewing hit-tests
+      if (
+        e.key === 'F5' ||
+        (!inEditable &&
+          mod &&
+          (key === 'r' ||
+            key === 'p' ||
+            key === 'f' ||
+            key === '=' ||
+            key === '+' ||
+            key === '-' ||
+            key === '0'))
+      ) {
+        e.preventDefault();
+        return;
+      }
+
+      // Allow Esc (unlock media / close spotlight) and S (toggle spotlight) in Geçiş Modu when focused
       if (isClickThrough) {
-        if (e.key === 'Escape' && unlockedMediaId) {
-          setUnlockedMediaId(null);
-          setSelection(null);
+        if (e.key === 'Escape') {
+          if (unlockedMediaId) {
+            setUnlockedMediaId(null);
+            setSelection(null);
+          } else if (spotlightEnabled) {
+            setSpotlightEnabled(false);
+          }
+        } else if (!inEditable && !mod && !e.altKey && key === 's') {
+          setSpotlightEnabled((v) => !v);
         }
         return;
       }
 
-      const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' ||
-          target.tagName === 'TEXTAREA' ||
-          target.isContentEditable)
-      ) {
+      if (inEditable) {
         return;
       }
-
-      const mod = e.ctrlKey || e.metaKey;
-      const key = e.key.toLowerCase();
 
       if (mod && !e.shiftKey && key === 'z') {
         e.preventDefault();
@@ -846,6 +937,8 @@ export function App() {
           setSpotlightEnabled(false);
         } else if (selection) {
           setSelection(null);
+        } else if (boardMode !== 'transparent') {
+          setBoardMode('transparent');
         } else {
           enterClickThroughMode();
         }
@@ -874,6 +967,7 @@ export function App() {
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [
+    boardMode,
     clearCanvas,
     deleteSelection,
     enterClickThroughMode,
@@ -883,6 +977,7 @@ export function App() {
     isClickThrough,
     redo,
     selection,
+    setBoardMode,
     setSelection,
     setSpotlightEnabled,
     setStrokeWidth,
@@ -949,12 +1044,18 @@ export function App() {
 
   const handleToggleClickThrough = () => {
     setUnlockedMediaId(null);
+    if (!isClickThroughRef.current) {
+      setBoardMode('transparent');
+    }
     if (desktopBridge.isNative()) {
       void desktopBridge.toggleClickThrough();
     } else {
       setIsClickThrough((prev) => {
         const next = !prev;
-        if (next) setSelection(null);
+        if (next) {
+          setSelection(null);
+          setBoardMode('transparent');
+        }
         return next;
       });
     }
@@ -1101,7 +1202,10 @@ export function App() {
         onApplyPreset={handleApplyPreset}
         onClearPreset={handleClearPreset}
         onChangeTheme={setTheme}
-        onToggleSnowfall={() => setSnowfallEnabled((v) => !v)}
+        onToggleSnowfall={() => {
+          snowfallFromPresetRef.current = false;
+          setSnowfallEnabled((v) => !v);
+        }}
         onToggleClickThrough={handleToggleClickThrough}
         onToggleVisibility={handleToggleVisibility}
         onUndo={undo}
@@ -1125,11 +1229,20 @@ export function App() {
         onUndo={undo}
         onDismissToast={dismissToast}
         onToggleMode={handleToggleClickThrough}
+        onLockUnlockedMedia={() => {
+          setUnlockedMediaId(null);
+          setSelection(null);
+        }}
+        onDisableSpotlight={() => setSpotlightEnabled(false)}
+        onAdjustSpotlightRadius={(delta) =>
+          setSpotlightRadius((r) => Math.max(60, Math.min(360, r + delta)))
+        }
+        onResetBoardMode={() => setBoardMode('transparent')}
       />
 
       <DropZoneOverlay visible={isDraggingFile} />
 
-      <StartupSplash version="v2.0.1" />
+      <StartupSplash version="v2.0.2" />
     </div>
   );
 }

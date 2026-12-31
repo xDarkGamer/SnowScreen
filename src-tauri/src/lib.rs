@@ -6,7 +6,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
 use hit_test::{
     physical_to_logical_local, point_in_ui_rects, sanitize_media_rects, sanitize_ui_rects,
-    topmost_media_at, DoubleClickTracker, MediaRect, UiRect, UI_HIT_PAD_DIP,
+    topmost_media_at, DoubleClickTracker, DragHoldTracker, MediaRect, UiRect, UI_HIT_PAD_DIP,
 };
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -21,6 +21,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 const MAX_MEDIA_FILE_BYTES: u64 = 50 * 1024 * 1024;
+const MAX_PROJECT_FILE_BYTES: u64 = 100 * 1024 * 1024;
 const BLUR_RELEASE_GRACE_MS: u128 = 250;
 const DIALOG_RELEASE_GRACE_MS: u64 = 120;
 const CAPTURE_HIDE_DELAY_MS: u64 = 200;
@@ -30,6 +31,8 @@ struct OverlayState {
     is_click_through: bool,
     is_overlay_visible: bool,
     is_dialog_open: bool,
+    is_capturing: bool,
+    spotlight_enabled: bool,
     is_ui_interaction_locked: bool,
     last_applied_ignore: Option<bool>,
     last_draw_mode_at: Instant,
@@ -45,6 +48,8 @@ impl Default for OverlayState {
             is_click_through: true,
             is_overlay_visible: true,
             is_dialog_open: false,
+            is_capturing: false,
+            spotlight_enabled: false,
             is_ui_interaction_locked: false,
             last_applied_ignore: None,
             last_draw_mode_at: Instant::now(),
@@ -57,6 +62,13 @@ impl Default for OverlayState {
 }
 
 type SharedState = Arc<Mutex<OverlayState>>;
+
+#[derive(Debug, Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct CursorPosDto {
+    x: f64,
+    y: f64,
+}
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -310,47 +322,58 @@ fn apply_ignore_if_changed(window: &WebviewWindow, shared: &SharedState, ignore:
     }
 }
 
-fn sync_mouse_events(app: &AppHandle, shared: &SharedState) -> (bool, Option<(f64, f64)>) {
+fn get_cursor_local(window: &WebviewWindow) -> Option<(f64, f64)> {
+    let (cx, cy) = win32::get_cursor_pos()?;
+    let pos = window
+        .inner_position()
+        .or_else(|_| window.outer_position())
+        .ok()?;
+    let scale = window.scale_factor().unwrap_or(1.0);
+    Some(physical_to_logical_local(cx, cy, pos.x, pos.y, scale))
+}
+
+fn sync_mouse_events(app: &AppHandle, shared: &SharedState) -> (bool, bool, Option<(f64, f64)>) {
+    sync_mouse_events_with_hold(app, shared, false)
+}
+
+fn sync_mouse_events_with_hold(
+    app: &AppHandle,
+    shared: &SharedState,
+    native_hold: bool,
+) -> (bool, bool, Option<(f64, f64)>) {
     let Some(window) = app.get_webview_window("main") else {
-        return (false, None);
+        return (false, false, None);
     };
 
-    let (is_click_through, is_visible, is_dialog_open, is_locked, ui_rects) = {
+    let (is_click_through, is_visible, is_dialog_open, is_capturing, is_locked, ui_rects) = {
         let st = shared.lock().unwrap();
         (
             st.is_click_through,
             st.is_overlay_visible,
             st.is_dialog_open,
+            st.is_capturing,
             st.is_ui_interaction_locked,
             st.ui_rects.clone(),
         )
     };
 
-    if !is_visible {
-        return (false, None);
+    if !is_visible || is_capturing {
+        return (false, false, None);
     }
 
     if !is_click_through || is_dialog_open {
         apply_ignore_if_changed(&window, shared, false);
-        return (true, None);
+        return (true, true, None);
     }
 
-    let cursor_local = win32::get_cursor_pos().and_then(|(cx, cy)| {
-        let pos = window.outer_position().ok()?;
-        let scale = window.scale_factor().unwrap_or(1.0);
-        Some(physical_to_logical_local(cx, cy, pos.x, pos.y, scale))
-    });
+    let cursor_local = get_cursor_local(&window);
+    let over_ui_rect = cursor_local
+        .map(|(lx, ly)| point_in_ui_rects(lx, ly, &ui_rects, UI_HIT_PAD_DIP))
+        .unwrap_or(false);
 
-    let over_ui = if is_locked {
-        true
-    } else if let Some((lx, ly)) = cursor_local {
-        point_in_ui_rects(lx, ly, &ui_rects, UI_HIT_PAD_DIP)
-    } else {
-        false
-    };
-
-    apply_ignore_if_changed(&window, shared, !over_ui);
-    (over_ui, cursor_local)
+    let capture = is_locked || native_hold || over_ui_rect;
+    apply_ignore_if_changed(&window, shared, !capture);
+    (over_ui_rect, capture, cursor_local)
 }
 
 fn set_click_through_mode(app: &AppHandle, shared: &SharedState, enabled: bool) -> bool {
@@ -435,13 +458,19 @@ fn reveal_window_impl(app: &AppHandle, shared: &SharedState) {
         apply_ignore_if_changed(&window, shared, is_click_through);
         let _ = window.show();
         set_topmost(&window, true);
+        // Re-apply after show so Windows does not drop WS_EX_TRANSPARENT during reveal
+        shared.lock().unwrap().last_applied_ignore = None;
+        sync_mouse_events(app, shared);
     }
     rebuild_tray_menu(app, shared);
 }
 
-fn begin_dialog_state(app: &AppHandle, shared: &SharedState) {
+fn try_begin_dialog_state(app: &AppHandle, shared: &SharedState) -> bool {
     {
         let mut st = shared.lock().unwrap();
+        if st.is_dialog_open {
+            return false;
+        }
         st.is_dialog_open = true;
         st.is_ui_interaction_locked = false;
         st.last_applied_ignore = None;
@@ -450,13 +479,23 @@ fn begin_dialog_state(app: &AppHandle, shared: &SharedState) {
         apply_ignore_if_changed(&window, shared, false);
         set_topmost(&window, false);
     }
+    true
 }
 
 fn end_dialog_state(app: &AppHandle, shared: &SharedState) {
+    let (is_visible, is_click_through) = {
+        let mut st = shared.lock().unwrap();
+        if !st.is_click_through && st.is_overlay_visible {
+            st.last_draw_mode_at = Instant::now();
+        }
+        (st.is_overlay_visible, st.is_click_through)
+    };
     if let Some(window) = app.get_webview_window("main") {
-        let is_visible = shared.lock().unwrap().is_overlay_visible;
         if is_visible {
             set_topmost(&window, true);
+            if !is_click_through {
+                let _ = window.set_focus();
+            }
         }
     }
 
@@ -464,47 +503,123 @@ fn end_dialog_state(app: &AppHandle, shared: &SharedState) {
     let shared_clone = Arc::clone(shared);
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(DIALOG_RELEASE_GRACE_MS));
-        {
+        let (is_visible, is_click_through) = {
             let mut st = shared_clone.lock().unwrap();
             st.is_dialog_open = false;
             st.last_applied_ignore = None;
+            if !st.is_click_through && st.is_overlay_visible {
+                st.last_draw_mode_at = Instant::now();
+            }
+            (st.is_overlay_visible, st.is_click_through)
+        };
+        if is_visible && !is_click_through {
+            if let Some(window) = app_clone.get_webview_window("main") {
+                apply_ignore_if_changed(&window, &shared_clone, false);
+                let _ = window.set_focus();
+            }
+        } else {
+            sync_mouse_events(&app_clone, &shared_clone);
         }
-        sync_mouse_events(&app_clone, &shared_clone);
     });
 }
 
 fn spawn_hit_test_thread(app: AppHandle, shared: SharedState) {
     thread::spawn(move || {
         let mut dbl_tracker = DoubleClickTracker::default();
+        let mut drag_tracker = DragHoldTracker::default();
+        let mut last_cursor_emitted: Option<(f64, f64)> = None;
+
         loop {
-            let (is_click_through, is_visible, is_dialog_open, media_rects) = {
+            let (
+                is_click_through,
+                is_visible,
+                is_dialog_open,
+                is_capturing,
+                spotlight_enabled,
+                is_locked,
+                ui_rects,
+                media_rects,
+            ) = {
                 let st = shared.lock().unwrap();
                 (
                     st.is_click_through,
                     st.is_overlay_visible,
                     st.is_dialog_open,
+                    st.is_capturing,
+                    st.spotlight_enabled,
+                    st.is_ui_interaction_locked,
+                    st.ui_rects.clone(),
                     st.media_rects.clone(),
                 )
             };
 
-            if is_click_through && is_visible && !is_dialog_open {
-                let (over_ui, cursor_local) = sync_mouse_events(&app, &shared);
-                if !over_ui {
-                    if let Some((lx, ly)) = cursor_local {
-                        let is_down = win32::is_left_mouse_down();
-                        let hit_id = topmost_media_at(lx, ly, &media_rects);
-                        if let Some(unlocked_id) =
-                            dbl_tracker.update(is_down, lx, ly, now_epoch_ms(), hit_id.as_deref())
-                        {
-                            let _ = app.emit("media-double-clicked", unlocked_id);
-                        }
+            if is_click_through && is_visible && !is_dialog_open && !is_capturing {
+                if let Some(window) = app.get_webview_window("main") {
+                    let cursor_local = get_cursor_local(&window);
+                    let is_down = win32::is_left_mouse_down();
+                    let over_ui_rect = cursor_local
+                        .map(|(lx, ly)| point_in_ui_rects(lx, ly, &ui_rects, UI_HIT_PAD_DIP))
+                        .unwrap_or(false);
+
+                    let (capture, outside_click, falling_edge) =
+                        drag_tracker.update(over_ui_rect, is_down, is_locked);
+
+                    if falling_edge {
+                        let mut st = shared.lock().unwrap();
+                        st.is_ui_interaction_locked = false;
                     }
-                } else {
-                    dbl_tracker.reset();
+
+                    apply_ignore_if_changed(&window, &shared, !capture);
+
+                    if outside_click {
+                        let _ = app.emit("outside-click", ());
+                    }
+
+                    if spotlight_enabled {
+                        if let Some((lx, ly)) = cursor_local {
+                            let moved = match last_cursor_emitted {
+                                Some((px, py)) => (lx - px).hypot(ly - py) >= 0.5,
+                                None => true,
+                            };
+                            if moved {
+                                last_cursor_emitted = Some((lx, ly));
+                                let _ = app.emit("cursor-moved", CursorPosDto { x: lx, y: ly });
+                            }
+                        }
+                    } else {
+                        last_cursor_emitted = None;
+                    }
+
+                    if !capture {
+                        if let Some((lx, ly)) = cursor_local {
+                            let hit_id = topmost_media_at(lx, ly, &media_rects);
+                            if let Some(unlocked_id) = dbl_tracker.update(
+                                is_down,
+                                lx,
+                                ly,
+                                now_epoch_ms(),
+                                hit_id.as_deref(),
+                            ) {
+                                let _ = app.emit("media-double-clicked", unlocked_id);
+                            }
+                        } else {
+                            dbl_tracker.reset();
+                        }
+                    } else {
+                        dbl_tracker.reset();
+                    }
                 }
-                thread::sleep(Duration::from_millis(20));
+
+                let sleep_ms = if spotlight_enabled || drag_tracker.is_holding() {
+                    16
+                } else {
+                    20
+                };
+                thread::sleep(Duration::from_millis(sleep_ms));
             } else {
                 dbl_tracker.reset();
+                drag_tracker.reset();
+                last_cursor_emitted = None;
                 thread::sleep(Duration::from_millis(80));
             }
         }
@@ -583,9 +698,31 @@ fn ping_pointer_check(app: AppHandle, shared: State<SharedState>) {
 }
 
 #[tauri::command]
+fn set_spotlight_tracking(app: AppHandle, shared: State<SharedState>, enabled: bool) {
+    {
+        let mut st = shared.lock().unwrap();
+        st.spotlight_enabled = enabled;
+    }
+    if enabled {
+        if let Some(window) = app.get_webview_window("main") {
+            if let Some((lx, ly)) = get_cursor_local(&window) {
+                let _ = app.emit("cursor-moved", CursorPosDto { x: lx, y: ly });
+            }
+        }
+    }
+}
+
+#[tauri::command]
 async fn open_media_files(app: AppHandle, shared: State<'_, SharedState>) -> Result<OpenMediaFilesResult, String> {
     let shared_arc = Arc::clone(&shared);
-    begin_dialog_state(&app, &shared_arc);
+    if !try_begin_dialog_state(&app, &shared_arc) {
+        return Ok(OpenMediaFilesResult {
+            canceled: true,
+            files: None,
+            skipped: None,
+            error: None,
+        });
+    }
 
     let app_for_dialog = app.clone();
     let pick_result = tauri::async_runtime::spawn_blocking(move || {
@@ -682,7 +819,13 @@ async fn save_file(
     payload: SaveFilePayload,
 ) -> Result<SaveFileResult, String> {
     let shared_arc = Arc::clone(&shared);
-    begin_dialog_state(&app, &shared_arc);
+    if !try_begin_dialog_state(&app, &shared_arc) {
+        return Ok(SaveFileResult {
+            canceled: true,
+            file_path: None,
+            error: None,
+        });
+    }
 
     let app_for_dialog = app.clone();
     let default_name = payload.default_file_name.clone();
@@ -761,7 +904,14 @@ async fn save_file(
 #[tauri::command]
 async fn open_project(app: AppHandle, shared: State<'_, SharedState>) -> Result<OpenProjectResult, String> {
     let shared_arc = Arc::clone(&shared);
-    begin_dialog_state(&app, &shared_arc);
+    if !try_begin_dialog_state(&app, &shared_arc) {
+        return Ok(OpenProjectResult {
+            canceled: true,
+            file_path: None,
+            content: None,
+            error: None,
+        });
+    }
 
     let app_for_dialog = app.clone();
     let pick_result = tauri::async_runtime::spawn_blocking(move || {
@@ -805,6 +955,18 @@ async fn open_project(app: AppHandle, shared: State<'_, SharedState>) -> Result<
         });
     };
 
+    let size_ok = fs::metadata(&path_buf)
+        .map(|m| m.len() <= MAX_PROJECT_FILE_BYTES)
+        .unwrap_or(false);
+    if !size_ok {
+        return Ok(OpenProjectResult {
+            canceled: false,
+            file_path: None,
+            content: None,
+            error: Some("Proje dosyası okunamadı veya 100 MB sınırını aşıyor.".to_string()),
+        });
+    }
+
     match fs::read_to_string(&path_buf) {
         Ok(content) => Ok(OpenProjectResult {
             canceled: false,
@@ -834,31 +996,39 @@ async fn capture_desktop(app: AppHandle, shared: State<'_, SharedState>) -> Resu
     };
 
     let (was_visible, monitor_idx) = {
-        let st = shared.lock().unwrap();
+        let mut st = shared.lock().unwrap();
+        st.is_capturing = true;
         (st.is_overlay_visible, st.active_monitor_index)
     };
     let (x, y, width, height, _idx) = get_active_monitor_rect(&window, monitor_idx);
 
     if was_visible {
         let _ = window.hide();
-        thread::sleep(Duration::from_millis(CAPTURE_HIDE_DELAY_MS));
     }
 
     let capture = tauri::async_runtime::spawn_blocking(move || {
+        if was_visible {
+            thread::sleep(Duration::from_millis(CAPTURE_HIDE_DELAY_MS));
+        }
         win32::capture_screen_rect_png_base64(x, y, width as i32, height as i32)
     })
     .await
     .map_err(|e| e.to_string())
     .and_then(|res| res);
 
-    if was_visible && shared.lock().unwrap().is_overlay_visible {
-        {
-            let mut st = shared.lock().unwrap();
-            st.last_applied_ignore = None;
+    let (should_restore, is_click_through) = {
+        let mut st = shared.lock().unwrap();
+        st.is_capturing = false;
+        st.last_applied_ignore = None;
+        if was_visible && st.is_overlay_visible && !st.is_click_through {
+            st.last_draw_mode_at = Instant::now();
         }
+        (was_visible && st.is_overlay_visible, st.is_click_through)
+    };
+
+    if should_restore {
         let _ = window.show();
         set_topmost(&window, true);
-        let is_click_through = shared.lock().unwrap().is_click_through;
         if is_click_through {
             sync_mouse_events(&app, &shared);
         } else {
@@ -924,9 +1094,11 @@ pub fn run() {
                         let is_hidden = !shared_for_shortcut.lock().unwrap().is_overlay_visible;
                         if is_hidden {
                             toggle_overlay_visibility(app, &shared_for_shortcut);
+                            set_click_through_mode(app, &shared_for_shortcut, false);
+                        } else {
+                            let cur = shared_for_shortcut.lock().unwrap().is_click_through;
+                            set_click_through_mode(app, &shared_for_shortcut, !cur);
                         }
-                        let cur = shared_for_shortcut.lock().unwrap().is_click_through;
-                        set_click_through_mode(app, &shared_for_shortcut, !cur);
                     } else if shortcut == &sc_hide {
                         toggle_overlay_visibility(app, &shared_for_shortcut);
                     } else if shortcut == &sc_clear {
@@ -960,9 +1132,11 @@ pub fn run() {
                         let is_hidden = !shared_for_menu.lock().unwrap().is_overlay_visible;
                         if is_hidden {
                             toggle_overlay_visibility(app_handle, &shared_for_menu);
+                            set_click_through_mode(app_handle, &shared_for_menu, false);
+                        } else {
+                            let cur = shared_for_menu.lock().unwrap().is_click_through;
+                            set_click_through_mode(app_handle, &shared_for_menu, !cur);
                         }
-                        let cur = shared_for_menu.lock().unwrap().is_click_through;
-                        set_click_through_mode(app_handle, &shared_for_menu, !cur);
                     } else if id == "clear-canvas" {
                         let _ = app_handle.emit("global-clear-canvas", ());
                     } else if id == "quit" {
@@ -1006,6 +1180,7 @@ pub fn run() {
                             let st = shared_blur.lock().unwrap();
                             !st.is_click_through
                                 && !st.is_dialog_open
+                                && !st.is_capturing
                                 && st.is_overlay_visible
                                 && st.last_draw_mode_at.elapsed().as_millis() > BLUR_RELEASE_GRACE_MS
                         };
@@ -1028,7 +1203,7 @@ pub fn run() {
                 reveal_window_impl(&app_reveal, &shared_reveal);
             });
 
-            // Start 20ms click-through + double-click monitor thread
+            // Start 16-20ms click-through, drag-hold, spotlight & double-click monitor thread
             spawn_hit_test_thread(handle, shared_for_setup);
 
             Ok(())
@@ -1043,6 +1218,7 @@ pub fn run() {
             set_media_rects,
             set_ui_interaction_lock,
             ping_pointer_check,
+            set_spotlight_tracking,
             open_media_files,
             save_file,
             open_project,

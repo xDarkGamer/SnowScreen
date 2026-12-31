@@ -1,6 +1,6 @@
 [package]
 name = "snowscreen"
-version = "2.0.1"
+version = "2.0.2"
 description = "SnowScreen — Ultra-lightweight desktop overlay drawing, local BG removal & GIF tool"
 authors = ["SnowScreen"]
 edition = "2021"

@@ -1,8 +1,10 @@
 import {
   Loader2,
+  Minus,
   MousePointerClick,
   Move,
   PenTool,
+  Plus,
   Presentation,
   Sun,
   Undo2,
@@ -21,6 +23,10 @@ interface StatusHudProps {
   onUndo: () => void;
   onDismissToast: (id: string) => void;
   onToggleMode: () => void;
+  onLockUnlockedMedia: () => void;
+  onDisableSpotlight: () => void;
+  onAdjustSpotlightRadius: (delta: number) => void;
+  onResetBoardMode: () => void;
 }
 
 const TONE_COLOR: Record<NonNullable<ToastMessage['tone']>, string> = {
@@ -40,6 +46,10 @@ export function StatusHud({
   onUndo,
   onDismissToast,
   onToggleMode,
+  onLockUnlockedMedia,
+  onDisableSpotlight,
+  onAdjustSpotlightRadius,
+  onResetBoardMode,
 }: StatusHudProps) {
   return (
     <>
@@ -109,24 +119,63 @@ export function StatusHud({
         </button>
 
         {isClickThrough && unlockedMediaId && (
-          <div className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={onLockUnlockedMedia}
+            className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition hover:scale-[1.02]"
+            title="Kilitle (Esc veya tekrar çift tıkla)"
+          >
             <Move className="h-3.5 w-3.5" style={{ color: '#f59e0b' }} />
-            <span>Serbest Taşıma · Çift tıkla / Esc ile kilitle</span>
-          </div>
+            <span>Serbest Taşıma · Kilitle</span>
+            <X className="h-3 w-3 opacity-70" />
+          </button>
         )}
 
         {spotlightEnabled && (
-          <div className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium">
-            <Sun className="h-3.5 w-3.5" style={{ color: '#facc15' }} />
-            <span>Spot Işığı Açık · S / Esc</span>
+          <div className="snow-panel-elevated flex items-center gap-1 rounded-full py-1 pl-3 pr-1.5 text-[11px] font-medium">
+            <Sun className="h-3.5 w-3.5 shrink-0" style={{ color: '#facc15' }} />
+            <span className="mr-0.5">Spot Işığı</span>
+            <button
+              type="button"
+              onClick={() => onAdjustSpotlightRadius(-25)}
+              className="snow-btn flex h-5 w-5 items-center justify-center rounded-full"
+              title="Spot çapını küçült"
+              aria-label="Spot çapını küçült"
+            >
+              <Minus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onAdjustSpotlightRadius(25)}
+              className="snow-btn flex h-5 w-5 items-center justify-center rounded-full"
+              title="Spot çapını büyüt"
+              aria-label="Spot çapını büyüt"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              onClick={onDisableSpotlight}
+              className="snow-btn snow-btn-danger flex h-5 w-5 items-center justify-center rounded-full"
+              title="Spot ışığını kapat (S / Esc)"
+              aria-label="Spot ışığını kapat"
+            >
+              <X className="h-3 w-3" />
+            </button>
           </div>
         )}
 
         {boardMode !== 'transparent' && (
-          <div className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium">
+          <button
+            type="button"
+            onClick={onResetBoardMode}
+            className="snow-panel-elevated flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-medium transition hover:scale-[1.02]"
+            title="Şeffaf overlay moduna dön"
+          >
             <Presentation className="h-3.5 w-3.5" style={{ color: 'var(--snow-accent)' }} />
             <span>{boardMode === 'whiteboard' ? 'Beyaz Tahta' : 'Kara Tahta'}</span>
-          </div>
+            <X className="h-3 w-3 opacity-70" />
+          </button>
         )}
 
         {bgRemovalState && (

@@ -153,6 +153,7 @@ export function SnowCanvas({
   const nodeMapRef = useRef<Map<string, Konva.Node>>(new Map());
   const transformerRef = useRef<Konva.Transformer | null>(null);
   const textInputRef = useRef<HTMLInputElement | null>(null);
+  const textCommittedRef = useRef(false);
 
   const strokesRef = useRef(documentData.strokes);
   strokesRef.current = documentData.strokes;
@@ -178,6 +179,7 @@ export function SnowCanvas({
 
   useEffect(() => {
     if (editingText) {
+      textCommittedRef.current = false;
       window.setTimeout(() => textInputRef.current?.focus(), 10);
     }
   }, [editingText]);
@@ -354,6 +356,7 @@ export function SnowCanvas({
       commitActiveDraftRef.current();
     }
     if (isClickThrough && editingText) {
+      textCommittedRef.current = true;
       setEditingText(null);
     }
   }, [editingText, isClickThrough, tool]);
@@ -399,7 +402,8 @@ export function SnowCanvas({
   ]);
 
   const commitInlineText = () => {
-    if (!editingText) return;
+    if (!editingText || textCommittedRef.current) return;
+    textCommittedRef.current = true;
     const trimmed = editingText.value.trim();
     if (trimmed) {
       if (editingText.id) {
@@ -425,6 +429,11 @@ export function SnowCanvas({
   const handlePointerDown = (e: Konva.KonvaEventObject<MouseEvent | TouchEvent>) => {
     if ('button' in e.evt && e.evt.button !== 0) return;
 
+    if (editingText) {
+      commitInlineText();
+      return;
+    }
+
     const stage = e.target.getStage();
     if (!stage) return;
     const pos = stage.getPointerPosition();
@@ -433,9 +442,8 @@ export function SnowCanvas({
     const clickedEmpty = e.target === stage || e.target.id() === '__snow_board_bg__';
 
     if (canSelectUnlocked) {
-      if (clickedEmpty) {
-        onUnlockMedia(null);
-      }
+      // Do not lock on accidental clicks inside the padded handle area;
+      // users lock cleanly via double-click on media, Esc, Kilitle button, or StatusHud pill.
       return;
     }
 
@@ -875,6 +883,22 @@ export function SnowCanvas({
             ctx.lineWidth = stroke.strokeWidth;
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
+            if (pts.length === 4) {
+              const grad = ctx.createLinearGradient(pts[0], pts[1], pts[2], pts[3]);
+              grad.addColorStop(0, '#ef4444');
+              grad.addColorStop(0.17, '#f97316');
+              grad.addColorStop(0.33, '#facc15');
+              grad.addColorStop(0.5, '#22c55e');
+              grad.addColorStop(0.67, '#06b6d4');
+              grad.addColorStop(0.83, '#3b82f6');
+              grad.addColorStop(1, '#a855f7');
+              ctx.beginPath();
+              ctx.strokeStyle = grad;
+              ctx.moveTo(pts[0], pts[1]);
+              ctx.lineTo(pts[2], pts[3]);
+              ctx.stroke();
+              return;
+            }
             for (let i = 2; i < pts.length; i += 2) {
               const hue = (i * 4.5) % 360;
               ctx.beginPath();
@@ -939,213 +963,235 @@ export function SnowCanvas({
   const stageInteractive = !isClickThrough || canSelectUnlocked;
 
   return (
-    <div
-      className={`fixed inset-0 z-10 ${cursorClass} ${
-        stageInteractive ? 'pointer-events-auto' : 'pointer-events-none'
-      }`}
-    >
-      <Stage
-        ref={stageRef}
-        width={viewport.width}
-        height={viewport.height}
-        onMouseDown={handlePointerDown}
-        onMouseMove={handlePointerMove}
-        onMouseUp={handlePointerUp}
-        onTouchStart={handlePointerDown}
-        onTouchMove={handlePointerMove}
-        onTouchEnd={handlePointerUp}
+    <>
+      <div
+        className={`fixed inset-0 z-10 ${cursorClass} ${
+          stageInteractive ? 'pointer-events-auto' : 'pointer-events-none'
+        }`}
       >
-        {/* Layer 1: Board background, Media (Images/GIFs), Shapes, Texts & Step Stamps */}
-        <Layer>
-          {boardMode !== 'transparent' && (
-            <Rect
-              id="__snow_board_bg__"
-              x={0}
-              y={0}
-              width={viewport.width}
-              height={viewport.height}
-              fill={boardMode === 'whiteboard' ? '#f8fafc' : '#0f172a'}
-              listening={false}
-            />
-          )}
-
-          {documentData.mediaItems.map((item) => {
-            const mediaInteractive =
-              canEditSelection || (canSelectUnlocked && unlockedMediaId === item.id);
-            const handleDbl =
-              canSelectUnlocked && unlockedMediaId === item.id
-                ? () => onUnlockMedia(null)
-                : undefined;
-
-            return item.kind === 'gif' ? (
-              <GifKonvaImage
-                key={item.id}
-                item={item}
-                interactive={mediaInteractive}
-                onSelect={() => onSelect({ kind: 'media', id: item.id })}
-                onDblClick={handleDbl}
-                onChange={(patch) => onUpdateMediaItem(item.id, patch)}
-                onTransformOrDrag={syncSelectionBounds}
-                registerNode={registerNode}
+        <Stage
+          ref={stageRef}
+          width={viewport.width}
+          height={viewport.height}
+          onMouseDown={handlePointerDown}
+          onMouseMove={handlePointerMove}
+          onMouseUp={handlePointerUp}
+          onTouchStart={handlePointerDown}
+          onTouchMove={handlePointerMove}
+          onTouchEnd={handlePointerUp}
+        >
+          {/* Layer 1: Board background, Media (Images/GIFs), Shapes, Texts & Step Stamps */}
+          <Layer>
+            {boardMode !== 'transparent' && (
+              <Rect
+                id="__snow_board_bg__"
+                x={0}
+                y={0}
+                width={viewport.width}
+                height={viewport.height}
+                fill={boardMode === 'whiteboard' ? '#f8fafc' : '#0f172a'}
+                listening={false}
               />
-            ) : (
-              <ImageKonvaNode
-                key={item.id}
-                item={item}
-                interactive={mediaInteractive}
-                onSelect={() => onSelect({ kind: 'media', id: item.id })}
-                onDblClick={handleDbl}
-                onChange={(patch) => onUpdateMediaItem(item.id, patch)}
-                onTransformOrDrag={syncSelectionBounds}
-                registerNode={registerNode}
-              />
-            );
-          })}
+            )}
 
-          {documentData.shapes.map((shape) => renderShape(shape, false))}
-          {draftShape ? renderShape(draftShape, true) : null}
+            {documentData.mediaItems.map((item) => {
+              const mediaInteractive =
+                canEditSelection || (canSelectUnlocked && unlockedMediaId === item.id);
+              const handleDbl =
+                canSelectUnlocked && unlockedMediaId === item.id
+                  ? () => onUnlockMedia(null)
+                  : undefined;
 
-          {documentData.texts.map((item) => {
-            const selectText = () => onSelect({ kind: 'text', id: item.id });
-            return (
-              <Text
-                key={item.id}
-                id={item.id}
-                ref={(node) => registerNode(item.id, node)}
-                text={item.text}
-                x={item.x}
-                y={item.y}
-                fontSize={item.fontSize}
-                fontFamily="Inter, 'Segoe UI', system-ui, sans-serif"
-                fontStyle="bold"
-                fill={item.color}
-                stroke={boardMode === 'whiteboard' ? 'rgba(255,255,255,0.65)' : 'rgba(15,23,42,0.72)'}
-                strokeWidth={0.8}
-                rotation={item.rotation}
-                scaleX={item.scaleX}
-                scaleY={item.scaleY}
-                opacity={item.opacity}
-                draggable={canEditSelection}
-                listening={canEditSelection}
-                onMouseDown={selectText}
-                onTouchStart={selectText}
-                onClick={selectText}
-                onTap={selectText}
-                onDblClick={() => {
-                  if (!canEditSelection) return;
-                  setEditingText({
-                    id: item.id,
-                    x: item.x,
-                    y: item.y,
-                    value: item.text,
-                    color: item.color,
-                    fontSize: item.fontSize,
-                  });
-                }}
-                onDragMove={syncSelectionBounds}
-                onTransform={syncSelectionBounds}
-                onDragEnd={(e) => {
-                  onUpdateText(item.id, { x: e.target.x(), y: e.target.y() });
-                }}
-                onTransformEnd={(e) => {
-                  const node = e.target;
-                  const sx = node.scaleX();
-                  const sy = node.scaleY();
-                  node.scaleX(1);
-                  node.scaleY(1);
-                  onUpdateText(item.id, {
-                    x: node.x(),
-                    y: node.y(),
-                    fontSize: Math.max(12, Math.min(144, Math.round(item.fontSize * Math.abs((sx + sy) / 2)))),
-                    rotation: node.rotation(),
-                    scaleX: 1,
-                    scaleY: 1,
-                  });
-                }}
-              />
-            );
-          })}
-
-          {documentData.steps.map((item) => {
-            const selectStep = () => onSelect({ kind: 'step', id: item.id });
-            return (
-              <Group
-                key={item.id}
-                id={item.id}
-                ref={(node) => registerNode(item.id, node)}
-                x={item.x}
-                y={item.y}
-                opacity={item.opacity}
-                draggable={canEditSelection}
-                listening={canEditSelection}
-                onMouseDown={selectStep}
-                onTouchStart={selectStep}
-                onClick={selectStep}
-                onTap={selectStep}
-                onDragMove={syncSelectionBounds}
-                onDragEnd={(e) => {
-                  onUpdateStepStamp(item.id, { x: e.target.x(), y: e.target.y() });
-                }}
-              >
-                <Circle
-                  radius={item.radius}
-                  fill={item.color}
-                  stroke="#ffffff"
-                  strokeWidth={2.5}
-                  shadowColor="rgba(15,23,42,0.45)"
-                  shadowBlur={6}
+              return item.kind === 'gif' ? (
+                <GifKonvaImage
+                  key={item.id}
+                  item={item}
+                  interactive={mediaInteractive}
+                  onSelect={() => onSelect({ kind: 'media', id: item.id })}
+                  onDblClick={handleDbl}
+                  onChange={(patch) => onUpdateMediaItem(item.id, patch)}
+                  onTransformOrDrag={syncSelectionBounds}
+                  registerNode={registerNode}
                 />
+              ) : (
+                <ImageKonvaNode
+                  key={item.id}
+                  item={item}
+                  interactive={mediaInteractive}
+                  onSelect={() => onSelect({ kind: 'media', id: item.id })}
+                  onDblClick={handleDbl}
+                  onChange={(patch) => onUpdateMediaItem(item.id, patch)}
+                  onTransformOrDrag={syncSelectionBounds}
+                  registerNode={registerNode}
+                />
+              );
+            })}
+
+            {documentData.shapes.map((shape) => renderShape(shape, false))}
+            {draftShape ? renderShape(draftShape, true) : null}
+
+            {documentData.texts.map((item) => {
+              const selectText = () => onSelect({ kind: 'text', id: item.id });
+              return (
                 <Text
-                  text={String(item.number)}
-                  x={-item.radius}
-                  y={-item.radius * 0.42}
-                  width={item.radius * 2}
-                  align="center"
-                  fontSize={Math.round(item.radius * 0.95)}
-                  fontStyle="bold"
+                  key={item.id}
+                  id={item.id}
+                  ref={(node) => registerNode(item.id, node)}
+                  text={item.text}
+                  visible={editingText?.id !== item.id}
+                  x={item.x}
+                  y={item.y}
+                  fontSize={item.fontSize}
                   fontFamily="Inter, 'Segoe UI', system-ui, sans-serif"
-                  fill="#ffffff"
+                  fontStyle="bold"
+                  fill={item.color}
+                  stroke={boardMode === 'whiteboard' ? 'rgba(255,255,255,0.65)' : 'rgba(15,23,42,0.72)'}
+                  strokeWidth={0.8}
+                  rotation={item.rotation}
+                  scaleX={item.scaleX}
+                  scaleY={item.scaleY}
+                  opacity={item.opacity}
+                  draggable={canEditSelection}
+                  listening={canEditSelection}
+                  onMouseDown={selectText}
+                  onTouchStart={selectText}
+                  onClick={selectText}
+                  onTap={selectText}
+                  onDblClick={() => {
+                    if (!canEditSelection) return;
+                    setEditingText({
+                      id: item.id,
+                      x: item.x,
+                      y: item.y,
+                      value: item.text,
+                      color: item.color,
+                      fontSize: item.fontSize,
+                    });
+                  }}
+                  onDragMove={syncSelectionBounds}
+                  onTransform={syncSelectionBounds}
+                  onDragEnd={(e) => {
+                    onUpdateText(item.id, { x: e.target.x(), y: e.target.y() });
+                  }}
+                  onTransformEnd={(e) => {
+                    const node = e.target;
+                    const sx = node.scaleX();
+                    const sy = node.scaleY();
+                    node.scaleX(1);
+                    node.scaleY(1);
+                    onUpdateText(item.id, {
+                      x: node.x(),
+                      y: node.y(),
+                      fontSize: Math.max(12, Math.min(144, Math.round(item.fontSize * Math.abs((sx + sy) / 2)))),
+                      rotation: node.rotation(),
+                      scaleX: 1,
+                      scaleY: 1,
+                    });
+                  }}
                 />
-              </Group>
-            );
-          })}
-        </Layer>
+              );
+            })}
 
-        {/* Layer 2: Persistent Freehand Strokes (no hit graph for lower RAM) */}
-        <Layer listening={false} hitGraphEnabled={false}>
-          {allStrokes.map(renderStroke)}
-        </Layer>
+            {documentData.steps.map((item) => {
+              const selectStep = () => onSelect({ kind: 'step', id: item.id });
+              return (
+                <Group
+                  key={item.id}
+                  id={item.id}
+                  ref={(node) => registerNode(item.id, node)}
+                  x={item.x}
+                  y={item.y}
+                  opacity={item.opacity}
+                  draggable={canEditSelection}
+                  listening={canEditSelection}
+                  onMouseDown={selectStep}
+                  onTouchStart={selectStep}
+                  onClick={selectStep}
+                  onTap={selectStep}
+                  onDragMove={syncSelectionBounds}
+                  onTransform={syncSelectionBounds}
+                  onDragEnd={(e) => {
+                    onUpdateStepStamp(item.id, { x: e.target.x(), y: e.target.y() });
+                  }}
+                  onTransformEnd={(e) => {
+                    const node = e.target;
+                    const sx = node.scaleX();
+                    const sy = node.scaleY();
+                    const nextRadius = Math.max(
+                      12,
+                      Math.min(48, Math.round(item.radius * ((Math.abs(sx) + Math.abs(sy)) / 2))),
+                    );
+                    node.scaleX(1);
+                    node.scaleY(1);
+                    node.rotation(0);
+                    onUpdateStepStamp(item.id, {
+                      x: node.x(),
+                      y: node.y(),
+                      radius: nextRadius,
+                    });
+                  }}
+                >
+                  <Circle
+                    radius={item.radius}
+                    fill={item.color}
+                    stroke="#ffffff"
+                    strokeWidth={2.5}
+                    shadowColor="rgba(15,23,42,0.45)"
+                    shadowBlur={6}
+                  />
+                  <Text
+                    text={String(item.number)}
+                    x={-item.radius}
+                    y={-item.radius * 0.42}
+                    width={item.radius * 2}
+                    align="center"
+                    fontSize={Math.round(item.radius * 0.95)}
+                    fontStyle="bold"
+                    fontFamily="Inter, 'Segoe UI', system-ui, sans-serif"
+                    fill="#ffffff"
+                  />
+                </Group>
+              );
+            })}
+          </Layer>
 
-        {/* Layer 3: Selection Transformer Handles (hidden during PNG export) */}
-        <Layer ref={transformerLayerRef}>
-          <Transformer
-            ref={transformerRef}
-            rotateEnabled
-            flipEnabled={false}
-            keepRatio={false}
-            borderStroke="#38bdf8"
-            borderStrokeWidth={1.75}
-            anchorStroke="#0284c7"
-            anchorFill="#ffffff"
-            anchorSize={9}
-            anchorCornerRadius={3}
-            boundBoxFunc={(oldBox, newBox) => {
-              if (selectedIsLineLikeRef.current) {
-                if (Math.hypot(newBox.width, newBox.height) < 18) {
+          {/* Layer 2: Persistent Freehand Strokes (no hit graph for lower RAM) */}
+          <Layer listening={false} hitGraphEnabled={false}>
+            {allStrokes.map(renderStroke)}
+          </Layer>
+
+          {/* Layer 3: Selection Transformer Handles (hidden during PNG export) */}
+          <Layer ref={transformerLayerRef}>
+            <Transformer
+              ref={transformerRef}
+              rotateEnabled={selection?.kind !== 'step'}
+              rotateAnchorOffset={28}
+              flipEnabled={false}
+              keepRatio={selection?.kind === 'step'}
+              borderStroke="#38bdf8"
+              borderStrokeWidth={1.75}
+              anchorStroke="#0284c7"
+              anchorFill="#ffffff"
+              anchorSize={9}
+              anchorCornerRadius={3}
+              boundBoxFunc={(oldBox, newBox) => {
+                if (selectedIsLineLikeRef.current) {
+                  if (Math.hypot(newBox.width, newBox.height) < 18) {
+                    return oldBox;
+                  }
+                  return newBox;
+                }
+                if (Math.abs(newBox.width) < 18 || Math.abs(newBox.height) < 18) {
                   return oldBox;
                 }
                 return newBox;
-              }
-              if (Math.abs(newBox.width) < 18 || Math.abs(newBox.height) < 18) {
-                return oldBox;
-              }
-              return newBox;
-            }}
-          />
-        </Layer>
-      </Stage>
+              }}
+            />
+          </Layer>
+        </Stage>
+      </div>
 
-      {/* Ephemeral Laser / Fading Ink Canvas (unmounted when empty) */}
+      {/* Ephemeral Laser / Fading Ink Canvas (sibling outside z-10 stacking context) */}
       {hasActiveLaser && (
         <canvas
           ref={laserCanvasRef}
@@ -1154,7 +1200,7 @@ export function SnowCanvas({
         />
       )}
 
-      {/* Inline floating text input for Text tool */}
+      {/* Inline floating text input for Text tool (sibling above toolbar z-40) */}
       {editingText && (
         <input
           ref={textInputRef}
@@ -1171,6 +1217,7 @@ export function SnowCanvas({
               commitInlineText();
             } else if (e.key === 'Escape') {
               e.preventDefault();
+              textCommittedRef.current = true;
               setEditingText(null);
             }
           }}
@@ -1186,6 +1233,6 @@ export function SnowCanvas({
           }}
         />
       )}
-    </div>
+    </>
   );
 }

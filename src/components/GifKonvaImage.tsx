@@ -2,7 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type Konva from 'konva';
 import { Image as KonvaImage } from 'react-konva';
 import type { GifMediaItem } from '../types/canvas';
-import { decodeGifDataUrl, type DecodedGif } from '../utils/gifDecoder';
+import {
+  decodeGifDataUrl,
+  releaseGifDataUrl,
+  retainGifDataUrl,
+  type DecodedGif,
+} from '../utils/gifDecoder';
 
 interface GifKonvaImageProps {
   item: GifMediaItem;
@@ -37,6 +42,7 @@ export function GifKonvaImage({
 
   useEffect(() => {
     let active = true;
+    retainGifDataUrl(item.dataUrl);
     decodeGifDataUrl(item.dataUrl)
       .then((gif) => {
         if (!active) return;
@@ -50,6 +56,7 @@ export function GifKonvaImage({
 
     return () => {
       active = false;
+      releaseGifDataUrl(item.dataUrl);
     };
   }, [item.dataUrl]);
 

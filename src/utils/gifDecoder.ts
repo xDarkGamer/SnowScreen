@@ -15,6 +15,7 @@ const MAX_CACHE_ENTRIES = 10;
 const MAX_FRAME_DIM = 480;
 
 const decodedGifCache = new Map<string, Promise<DecodedGif>>();
+const activeGifRefs = new Map<string, number>();
 
 function dataUrlToArrayBuffer(dataUrl: string): ArrayBuffer {
   const base64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
@@ -33,14 +34,44 @@ function disposeDecodedGif(gif: DecodedGif): void {
   }
 }
 
+export function retainGifDataUrl(dataUrl: string): void {
+  activeGifRefs.set(dataUrl, (activeGifRefs.get(dataUrl) ?? 0) + 1);
+}
+
+export function releaseGifDataUrl(dataUrl: string): void {
+  const next = (activeGifRefs.get(dataUrl) ?? 0) - 1;
+  if (next > 0) {
+    activeGifRefs.set(dataUrl, next);
+    return;
+  }
+  activeGifRefs.delete(dataUrl);
+  // If cache exceeded limit while this GIF was active, evict idle entries now
+  evictIdleGifEntries();
+}
+
+function evictIdleGifEntries(): void {
+  if (decodedGifCache.size <= MAX_CACHE_ENTRIES) return;
+  for (const [key, entry] of Array.from(decodedGifCache.entries())) {
+    if (decodedGifCache.size <= MAX_CACHE_ENTRIES) break;
+    if ((activeGifRefs.get(key) ?? 0) > 0) continue;
+    decodedGifCache.delete(key);
+    entry.then(disposeDecodedGif).catch(() => {});
+  }
+}
+
 /**
  * Decodes a GIF data URL into memory-bounded pre-composited HTMLCanvasElements
  * with accurate handling of partial frame patches and GIF disposal methods (0, 1, 2, 3).
- * Downscales frames exceeding 480px and releases evicted canvas bitmaps immediately.
+ * Downscales frames exceeding 480px and releases evicted idle canvas bitmaps immediately.
  */
 export function decodeGifDataUrl(dataUrl: string): Promise<DecodedGif> {
   const cached = decodedGifCache.get(dataUrl);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh LRU order on cache hit
+    decodedGifCache.delete(dataUrl);
+    decodedGifCache.set(dataUrl, cached);
+    return cached;
+  }
 
   const task = (async (): Promise<DecodedGif> => {
     const buffer = dataUrlToArrayBuffer(dataUrl);
@@ -140,16 +171,8 @@ export function decodeGifDataUrl(dataUrl: string): Promise<DecodedGif> {
     }
   });
 
-  // Cap cache to 10 entries and release evicted frame bitmaps immediately
-  while (decodedGifCache.size > MAX_CACHE_ENTRIES) {
-    const firstKey = decodedGifCache.keys().next().value;
-    if (!firstKey) break;
-    const evicted = decodedGifCache.get(firstKey);
-    decodedGifCache.delete(firstKey);
-    if (evicted) {
-      evicted.then(disposeDecodedGif).catch(() => {});
-    }
-  }
+  // Cap cache to 10 idle entries without disposing GIFs currently mounted on canvas
+  evictIdleGifEntries();
 
   return task;
 }

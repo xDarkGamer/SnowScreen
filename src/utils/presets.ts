@@ -92,6 +92,7 @@ function makeMedia(
     scaleX: 1,
     scaleY: 1,
     opacity,
+    bgRemoved: true,
     presetId,
   };
 }
@@ -323,8 +324,8 @@ export function buildPresetScene(
   if (presetId === 'newyear') {
     const treeW = Math.min(Math.round(230 * scale), Math.round(w * 0.2));
     const treeH = Math.round(treeW * (360 / 260));
-    // Leave room on the left edge for the floating toolbar
-    const leftX = Math.min(Math.round(82 * scale) + 12, w - treeW - 8);
+    // Leave room on the left edge for the floating toolbar (x = 14..68)
+    const leftX = Math.min(Math.max(78, Math.round(82 * scale) + 12), Math.max(8, w - treeW - 8));
     const rightX = Math.max(8, w - treeW - 8);
     const bottomY = Math.max(8, h - treeH - 6);
 
@@ -410,7 +411,7 @@ export function buildPresetScene(
   texts.push({
     id: createId(`preset_${presetId}_txt`),
     text: 'Ders & Sunum Notları',
-    x: Math.round(w / 2 - fontSize * 5.2),
+    x: Math.max(80, Math.round(w / 2 - fontSize * 5.2)),
     y: Math.max(16, Math.round(22 * scale)),
     fontSize,
     color: '#0284c7',

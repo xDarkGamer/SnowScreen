@@ -19,6 +19,25 @@ import { createId } from '../utils/id';
 
 const THEME_STORAGE_KEY = 'snowscreen:theme';
 const MAX_HISTORY = 30;
+const VALID_PRESET_IDS = new Set<PresetId>([
+  'newyear',
+  'winter',
+  'cyber',
+  'sakura',
+  'presentation',
+]);
+
+export function detectActivePresetId(doc: CanvasDocument): PresetId | null {
+  const collections = [doc.mediaItems, doc.texts, doc.shapes, doc.steps];
+  for (const list of collections) {
+    for (const item of list) {
+      if (item.presetId && VALID_PRESET_IDS.has(item.presetId as PresetId)) {
+        return item.presetId as PresetId;
+      }
+    }
+  }
+  return null;
+}
 
 function readInitialTheme(): ThemeId {
   try {
@@ -55,7 +74,6 @@ export function useSnowStore() {
   const [stabilizerEnabled, setStabilizerEnabled] = useState<boolean>(true);
   const [boardMode, setBoardMode] = useState<BoardMode>('transparent');
   const [spotlightEnabled, setSpotlightEnabled] = useState<boolean>(false);
-  const [activePresetId, setActivePresetId] = useState<PresetId | null>(null);
   const [theme, setThemeState] = useState<ThemeId>(readInitialTheme);
   const [snowfallEnabled, setSnowfallEnabled] = useState<boolean>(false);
   // Start in Click-Through mode to match the Tauri Rust backend default
@@ -70,8 +88,11 @@ export function useSnowStore() {
     future: [],
   });
 
+  const activePresetId = detectActivePresetId(history.present);
+
   const presentRef = useRef<CanvasDocument>(history.present);
   presentRef.current = history.present;
+  const pendingSnapshotRef = useRef<CanvasDocument | null>(null);
 
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -140,6 +161,7 @@ export function useSnowStore() {
   );
 
   const commitDocument = useCallback((updater: (doc: CanvasDocument) => CanvasDocument) => {
+    pendingSnapshotRef.current = null;
     setHistory((prev) => {
       const nextPresent = updater(prev.present);
       if (nextPresent === prev.present) return prev;
@@ -153,17 +175,22 @@ export function useSnowStore() {
   }, []);
 
   const beginHistorySnapshot = useCallback(() => {
-    setHistory((prev) => ({
-      past: [...prev.past, prev.present].slice(-MAX_HISTORY),
-      present: prev.present,
-      future: [],
-    }));
+    pendingSnapshotRef.current = presentRef.current;
   }, []);
 
   const updateDocumentSilent = useCallback((updater: (doc: CanvasDocument) => CanvasDocument) => {
     setHistory((prev) => {
       const nextPresent = updater(prev.present);
       if (nextPresent === prev.present) return prev;
+      const snap = pendingSnapshotRef.current;
+      if (snap !== null) {
+        pendingSnapshotRef.current = null;
+        return {
+          past: [...prev.past, snap].slice(-MAX_HISTORY),
+          present: nextPresent,
+          future: [],
+        };
+      }
       return {
         ...prev,
         present: nextPresent,
@@ -172,6 +199,7 @@ export function useSnowStore() {
   }, []);
 
   const undo = useCallback(() => {
+    pendingSnapshotRef.current = null;
     setHistory((prev) => {
       if (prev.past.length === 0) return prev;
       const previous = prev.past[prev.past.length - 1];
@@ -185,6 +213,7 @@ export function useSnowStore() {
   }, []);
 
   const redo = useCallback(() => {
+    pendingSnapshotRef.current = null;
     setHistory((prev) => {
       if (prev.future.length === 0) return prev;
       const next = prev.future[0];
@@ -238,7 +267,6 @@ export function useSnowStore() {
         ...doc,
         texts: [...doc.texts, item],
       }));
-      setSelection({ kind: 'text', id: item.id });
     },
     [commitDocument],
   );
@@ -342,6 +370,7 @@ export function useSnowStore() {
       presetId: PresetId,
       payload: { mediaItems: ImageMediaItem[]; texts: TextItem[] },
     ) => {
+      void presetId;
       commitDocument((doc) => ({
         ...doc,
         mediaItems: [
@@ -352,7 +381,6 @@ export function useSnowStore() {
         shapes: doc.shapes.filter((s) => !s.presetId),
         steps: doc.steps.filter((s) => !s.presetId),
       }));
-      setActivePresetId(presetId);
       setSelection(null);
     },
     [commitDocument],
@@ -366,7 +394,6 @@ export function useSnowStore() {
       doc.shapes.some((s) => Boolean(s.presetId)) ||
       doc.steps.some((s) => Boolean(s.presetId));
     if (!hasPreset) {
-      setActivePresetId(null);
       return;
     }
     commitDocument((cur) => ({
@@ -376,7 +403,6 @@ export function useSnowStore() {
       shapes: cur.shapes.filter((s) => !s.presetId),
       steps: cur.steps.filter((s) => !s.presetId),
     }));
-    setActivePresetId(null);
     setSelection(null);
   }, [commitDocument]);
 
@@ -431,7 +457,6 @@ export function useSnowStore() {
       return;
     }
     commitDocument(() => EMPTY_DOCUMENT);
-    setActivePresetId(null);
     setSelection(null);
     pushToast('Tuval temizlendi. Geri almak için Ctrl+Z kullanın.', 'warning', true);
   }, [commitDocument, pushToast]);
@@ -440,7 +465,6 @@ export function useSnowStore() {
     (doc: CanvasDocument) => {
       commitDocument(() => doc);
       setSelection(null);
-      setActivePresetId(null);
       pushToast('Proje başarıyla yüklendi!', 'success');
     },
     [commitDocument, pushToast],
